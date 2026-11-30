@@ -131,7 +131,7 @@ test("order, product, and customer renderers escape stored text before HTML inse
 });
 
 test("inventory recipe labels escape stored names before interpolating into attributes", async () => {
-  const inventory = await readFrontend("pages/app/inventory/app.js");
+  const inventory = await readFrontend("pages/app/inventory/recipes/app.js");
   assert.match(inventory, /escapeHtml\(translate\("removeRecipeIngredient"\)\.replace\("\$1", ingredient\.name\)\)/);
 });
 
@@ -712,13 +712,14 @@ test("restore enters API maintenance and uses an exclusive plaintext file", asyn
 });
 
 test("inventory frontend exposes movement and recipe workflows", async () => {
-  const page = await readFrontend("pages/app/inventory/index.html");
-  const app = await readFrontend("pages/app/inventory/app.js");
+  const movements = await readFrontend("pages/app/inventory/movements/index.html");
+  const recipes = await readFrontend("pages/app/inventory/recipes/index.html");
+  const app = await readFrontend("pages/app/inventory/recipes/app.js");
   const pt = await readFrontend("shared/i18n/locales/pt.js");
-  assert.match(page, /Adjustment or waste/);
-  assert.match(page, /Recipe/);
-  assert.match(page, /data-i18n="inventoryStorageLocation"/);
-  assert.match(page, /data-i18n="inventoryReceivingLocation"/);
+  assert.match(movements, /Adjustment or waste/);
+  assert.match(recipes, /Recipe/);
+  assert.match(movements, /data-i18n="inventoryStorageLocation"/);
+  assert.match(movements, /data-i18n="inventoryReceivingLocation"/);
   assert.match(pt, /inventoryStorageLocation: "Local de armazenamento"/);
   assert.match(pt, /inventoryReceivingLocation: "Local de recebimento"/);
   assert.match(app, /inventory\/items/);

@@ -4,7 +4,7 @@ Food System Local is a restaurant management system designed to bring everyday o
 
 ## How it is built
 
-The application uses a web frontend built with HTML, CSS, and JavaScript, a Node.js backend, and a SQLite database. A Tauri desktop shell packages the application for desktop use. The current interface runs in Brazilian Portuguese; English translation resources remain in the repository, but language selection is not currently enabled.
+The application uses a web frontend built with HTML, CSS, and JavaScript, a Node.js backend, and a SQLite database, a Tauri desktop shell packages the application for desktop use. The current interface runs in Brazilian Portuguese; English translation resources remain in the repository, but language selection is not currently enabled!
 
 ## Development setup
 
@@ -24,6 +24,6 @@ The Tauri development launcher supports Linux, macOS, and Windows; run `npm run 
 
 The current product is a single-computer, local restaurant operations app. Its operational areas include catalog and menu, table and QR orders, kitchen, cashier, inventory and recipes, deliveries, reports, team roster, and encrypted local backups. The frontend and local SQLite workflows have automated coverage, but that does not mean every workflow has been accepted in a customer environment.
 
-The team screen is a roster, not employee identity or access control. Separate installations do not synchronize data. Provider integrations are not production connectors, and fiscal documents are drafts only; do not use them as issued tax documents. See [RELEASE_READINESS.md](RELEASE_READINESS.md) for the current evidence and open release gates.
+The team screen is a roster, not employee identity or access control. Separate installations do not synchronize data. Provider integrations are not production connectors, and fiscal documents are drafts only; do not use them as issued tax documents.
 
 For a small single-location business, the app may be evaluated as a supervised local pilot after a backup/restore drill and validation on the target computer and peripherals. Do not rely on it for unattended operations until those checks pass. For a multi-location business or a large company, it is not ready: employee permissions, cross-location synchronization, provider-specific integrations, fiscal issuance, and target-platform release validation are still required.

@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { parseInventoryQuantity } from "../../frontend/shared/utils/utils.js";
 
-const source = await readFile("../frontend/pages/app/inventory/app.js", "utf8");
+const source = await readFile("../frontend/pages/app/inventory/movements/app.js", "utf8");
 const start = source.indexOf("const enterStockCount =");
 const end = source.indexOf('document.getElementById("stockCountForm").addEventListener', start);
 assert.ok(start >= 0 && end > start);

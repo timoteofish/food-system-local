@@ -188,7 +188,7 @@ const renderTeam = () => {
     return;
   }
 
-  elements.list.innerHTML = state.members.map((member) => {
+  elements.list.innerHTML = state.members.filter((member) => member && member.id).map((member) => {
     const name = escapeHtml(member.user?.name || translate("teamNoName"));
     const email = String(member.user?.email || "").trim();
     const assignments = getAssignments();
@@ -223,13 +223,11 @@ const loadTeam = async () => {
   hideLoadError();
   setLoading(true);
   if (!businessId()) {
-    elements.count.textContent = "—";
     elements.list.setAttribute("aria-busy", "false");
     elements.list.replaceChildren();
     showLoadError(translate("teamBusinessUnavailable"));
     return false;
   }
-  elements.count.textContent = "—";
   elements.list.setAttribute("aria-busy", "true");
   elements.list.replaceChildren();
   try {

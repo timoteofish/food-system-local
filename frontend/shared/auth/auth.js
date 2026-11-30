@@ -390,9 +390,10 @@ const normalizeApiOrderStatus = (status = "") => {
 
 export const loadDashboardData = async () => {
   const businessId = requireBusinessId();
-  const [statsPayload, activeOrders] = await Promise.all([
+  const [statsPayload, activeOrders, recentOrders] = await Promise.all([
     fetchTodayStats(businessId),
     fetchOrders(businessId, { activeOnly: true }),
+    fetchOrders(businessId, { recentOnly: true }),
   ]);
 
   const products = await loadProducts();
@@ -411,6 +412,7 @@ export const loadDashboardData = async () => {
       ordersToday: Number(statsPayload.total_orders || 0),
       activeLocations: activeLocations.size,
     },
+    orders: recentOrders || [],
   };
 };
 
