@@ -1,0 +1,163 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  background: #fff;
+}
+
+.curtain {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: flex;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.curtain--closing {
+  visibility: visible;
+}
+
+.curtain__panel {
+  width: 50%;
+  height: 100%;
+  background: #e0040d;
+  transition: transform 680ms cubic-bezier(0.76, 0, 0.24, 1);
+}
+
+.curtain__panel--left {
+  transform: translateX(-101%);
+}
+
+.curtain__panel--right {
+  transform: translateX(101%);
+}
+
+.curtain--closing .curtain__panel {
+  transform: translateX(0);
+}
+
+.landing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(1rem, 3vh, 1.75rem);
+  min-height: 100vh;
+  min-height: 100svh;
+  overflow: hidden;
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+}
+
+.landing__image {
+  display: block;
+  width: min(76vw, 24rem, 48vh);
+  width: min(76vw, 24rem, 48svh);
+  height: auto;
+  opacity: 0;
+  filter: blur(24px);
+  transform: translateX(calc(-50vw - 50% - 1rem)) scale(1.035);
+  transition:
+    opacity 420ms ease-out,
+    filter 520ms ease-out,
+    transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, filter, transform;
+}
+
+.landing__loader {
+  opacity: 0;
+  transform: translateY(1.5rem) scale(0.55);
+}
+
+.landing__loader.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  animation: loader-pop 850ms cubic-bezier(0.2, 0.9, 0.25, 1.25) both;
+}
+
+@keyframes loader-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(1.5rem) scale(0.55);
+  }
+
+  58% {
+    opacity: 1;
+    transform: translateY(-0.45rem) scale(1.2);
+  }
+
+  78% {
+    transform: translateY(0.18rem) scale(0.94);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.landing__spinner {
+  display: block;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 4px solid #f5caca;
+  border-top-color: #e53935;
+  border-radius: 50%;
+  animation: landing-spin 800ms linear infinite;
+}
+
+@media (max-width: 480px) {
+  .landing__image {
+    width: min(82vw, 21rem, 44svh);
+  }
+
+  .landing__spinner {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+}
+
+@media (min-width: 1200px) and (min-height: 800px) {
+  .landing__image {
+    width: min(38vw, 26rem, 52svh);
+  }
+}
+
+@keyframes landing-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.landing__image.is-visible {
+  opacity: 1;
+  filter: blur(0);
+  transform: translateX(0) scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing__image {
+    transition: none;
+    filter: none;
+    transform: translateX(0);
+  }
+
+  .landing__spinner {
+    animation-duration: 1.8s;
+  }
+
+  .landing__loader.is-visible {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}

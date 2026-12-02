@@ -146,6 +146,11 @@ body{
 .btn--secondary:active{background:var(--line)}
 .btn[disabled],.btn.btn--disabled,button[disabled]{opacity:.6;cursor:not-allowed;pointer-events:none}
 
+/* X to remove a product line: remove the square behind the X; keep the X glyph and hit area. Card square unaffected. */
+.purchase-line__remove{border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
+.purchase-line__remove:hover,
+.purchase-line__remove:active{border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
+
 /* ===== FORMS ===== */
 .field{display:grid;gap:8px}
 label{font-size:.88rem;font-weight:700;color:var(--text)}

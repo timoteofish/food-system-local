@@ -6,7 +6,7 @@
 const MAX_PAYLOAD_BYTES = 64 * 1024;
 
 export const TERMINAL_PROVIDERS = Object.freeze([
-  "stone", "pagbank", "getnet", "cielo", "rede", "sicredi", "sicoob", "generic",
+  "stone", "pagbank", "getnet", "cielo", "rede", "sicredi", "sicoob", "generic", "fax",
 ]);
 export const GATEWAY_PROVIDERS = Object.freeze([
   "mercadopago", "pagbank", "asaas", "stripe", "pagarme",
@@ -33,6 +33,7 @@ export const buildTerminalCharge = (provider, { amount, installments, orderId, r
   switch (provider) {
     case "stone":
     case "generic":
+    case "fax":
       return { ...base, amount_cents: valueInCents };
     case "pagbank":
       return { ...base, value: valueInCents / 100, installments: parsedInstallments };

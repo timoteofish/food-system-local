@@ -5,6 +5,8 @@ import { audit } from "../audit.js";
 import { decryptSecret, encryptSecret, hasSecretKey } from "../security.js";
 import { requestPublicHttps } from "../outbound-request.js";
 import { canTransitionOrderStatus } from "../order-status.js";
+import { normalizeOpenDeliveryOrder, normalizeOpenDeliveryStatus, OPEN_DELIVERY_STATUS } from "../integration-adapters.js";
+import { isFoodAppProvider, createKitchenOrderForExternal, cancelKitchenOrderForExternal } from "../integration-kitchen.js";
 
 const providers = new Set(["ifood", "99food", "keeta", "delivery_logistics", "payment", "ai_model"]);
 const connectionStatuses = new Set(["disconnected", "pending", "error", "disabled"]);
@@ -149,10 +151,25 @@ export default async function integrationRoutes(app) {
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
-      const [connections] = await connection.query("SELECT id FROM integration_connections WHERE id = ? AND business_id = ? FOR UPDATE", [request.params.id, request.params.businessId]);
+      const [connections] = await connection.query("SELECT id, provider FROM integration_connections WHERE id = ? AND business_id = ? FOR UPDATE", [request.params.id, request.params.businessId]);
       if (!connections.length) { await connection.rollback(); return reply.notFound("Integration not found"); }
-      const [existing] = await connection.query("SELECT id, status FROM external_orders WHERE integration_connection_id = ? AND external_order_id = ? LIMIT 1", [request.params.id, body.external_order_id]);
+      const provider = connections[0].provider;
+      const [existing] = await connection.query("SELECT id, status, order_id FROM external_orders WHERE integration_connection_id = ? AND external_order_id = ? LIMIT 1", [request.params.id, body.external_order_id]);
+      const cancelledByCustomer = isFoodAppProvider(provider) && normalizeOpenDeliveryStatus(payload.status ?? payload.state) === OPEN_DELIVERY_STATUS.CANCELLED;
       if (existing.length) {
+        if (cancelledByCustomer) {
+          // Customer cancelled in the app: remove the order from the kitchen queue.
+          await connection.query(
+            "INSERT INTO integration_events (id, business_id, integration_connection_id, external_order_id, direction, event_type, status, payload, processed_at) VALUES (?, ?, ?, ?, 'inbound', 'order.cancelled', 'processed', ?, CURRENT_TIMESTAMP)",
+            [randomUUID(), request.params.businessId, request.params.id, body.external_order_id, JSON.stringify(payload)],
+          );
+          await connection.query("UPDATE external_orders SET status = 'cancelled', last_error = NULL WHERE id = ? AND business_id = ?", [existing[0].id, request.params.businessId]);
+          if (existing[0].order_id) {
+            await cancelKitchenOrderForExternal(connection, { businessId: request.params.businessId, orderId: existing[0].order_id });
+          }
+          await connection.commit();
+          return reply.code(202).send({ event: { id: eventId, status: "processed" }, external_order: { id: existing[0].id, status: "cancelled", order_id: existing[0].order_id } });
+        }
         const [events] = await connection.query("SELECT id FROM integration_events WHERE integration_connection_id = ? AND external_order_id = ? AND event_type = 'order.received' ORDER BY created_at LIMIT 1", [request.params.id, body.external_order_id]);
         await connection.commit();
         return reply.code(202).send({ event: { id: events[0]?.id || null, status: "processed", duplicate: true }, external_order: existing[0] });
@@ -163,12 +180,30 @@ export default async function integrationRoutes(app) {
       );
       const externalOrderId = randomUUID();
       await connection.query(
-        "INSERT INTO external_orders (id, business_id, integration_connection_id, external_order_id, status, payload) VALUES (?, ?, ?, ?, 'received', ?)",
-        [externalOrderId, request.params.businessId, request.params.id, body.external_order_id, JSON.stringify(payload)],
+        "INSERT INTO external_orders (id, business_id, integration_connection_id, external_order_id, status, payload) VALUES (?, ?, ?, ?, ?, ?)",
+        [externalOrderId, request.params.businessId, request.params.id, body.external_order_id, cancelledByCustomer ? "cancelled" : "received", JSON.stringify(payload)],
       );
+
+      let kitchenOrderId = null;
+      // Food apps land straight in the kitchen queue.
+      if (!cancelledByCustomer && isFoodAppProvider(provider)) {
+        let normalized = null;
+        try { normalized = normalizeOpenDeliveryOrder({ ...payload, id: body.external_order_id }); } catch { normalized = null; }
+        if (normalized) {
+          kitchenOrderId = await createKitchenOrderForExternal(connection, {
+            businessId: request.params.businessId,
+            provider,
+            connectionId: request.params.id,
+            externalOrderId: body.external_order_id,
+            order: normalized,
+          });
+          if (kitchenOrderId) await connection.query("UPDATE external_orders SET order_id = ? WHERE id = ?", [kitchenOrderId, externalOrderId]);
+        }
+      }
+
       await connection.query("UPDATE integration_events SET status = 'processed', processed_at = CURRENT_TIMESTAMP WHERE id = ?", [eventId]);
       await connection.commit();
-      return reply.code(202).send({ event: { id: eventId, status: "processed" }, external_order: { id: externalOrderId, status: "received" } });
+      return reply.code(202).send({ event: { id: eventId, status: "processed" }, external_order: { id: externalOrderId, status: cancelledByCustomer ? "cancelled" : "received", order_id: kitchenOrderId } });
     } catch (error) {
       await connection.rollback();
       throw error;

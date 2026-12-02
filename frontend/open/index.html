@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="assets/favicon.ico" sizes="any" />
+    <link rel="stylesheet" href="style.css" />
+    <title>Food System</title>
+  </head>
+  <body>
+    <div class="curtain" aria-hidden="true">
+      <span class="curtain__panel curtain__panel--left"></span>
+      <span class="curtain__panel curtain__panel--right"></span>
+    </div>
+    <main id="app" class="landing">
+      <img
+        class="landing__image"
+        src="assets/food-system-background-off.webp"
+        alt="Food System"
+        fetchpriority="high"
+      />
+      <div class="landing__loader" role="status" aria-label="Carregando">
+        <span class="landing__spinner" aria-hidden="true"></span>
+      </div>
+    </main>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

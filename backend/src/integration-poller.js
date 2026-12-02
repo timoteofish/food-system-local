@@ -8,7 +8,8 @@ import { randomUUID } from "node:crypto";
 import { pool } from "./db.js";
 import { decryptSecret, hasSecretKey } from "./security.js";
 import { requestPublicHttps } from "./outbound-request.js";
-import { normalizeOpenDeliveryOrder, normalizeOpenDeliveryStatus } from "./integration-adapters.js";
+import { normalizeOpenDeliveryOrder, normalizeOpenDeliveryStatus, extractExternalOrderId, OPEN_DELIVERY_STATUS } from "./integration-adapters.js";
+import { isFoodAppProvider, createKitchenOrderForExternal, cancelKitchenOrderForExternal } from "./integration-kitchen.js";
 
 const MAX_POLL_PAGE_BYTES = 256 * 1024;
 const DEFAULT_POLL_INTERVAL_MS = 60_000;
@@ -109,9 +110,31 @@ export const pollIntegrationsOnce = async ({ now = () => new Date() } = {}) => {
       const orders = extractOrders(payload);
       let imported = 0;
       let duplicates = 0;
+      let cancelled = 0;
 
       for (const rawOrder of orders) {
         const normalized = normalizeOpenDeliveryOrder(rawOrder);
+
+        // Food apps: if the customer cancelled in the app, send the search for
+        // this order again to confirm, then remove it from the kitchen queue.
+        if (isFoodAppProvider(connection.provider) && normalizeOpenDeliveryStatus(normalized.status) === OPEN_DELIVERY_STATUS.CANCELLED) {
+          // Re-send the search for this order; only remove it once the provider confirms.
+          let researched = null;
+          let researchFailed = false;
+          try {
+            researched = await researchProviderOrder(request.url, request.token, normalized.external_order_id);
+          } catch {
+            researchFailed = true;
+          }
+          const confirmedCancelled = !researchFailed &&
+            (!researched || normalizeOpenDeliveryStatus(researched.status ?? researched.state) === OPEN_DELIVERY_STATUS.CANCELLED);
+          if (confirmedCancelled) {
+            await cancelExternalOrder(connection, normalized.external_order_id, now);
+            cancelled += 1;
+            continue;
+          }
+        }
+
         const outcome = await persistPolledOrder(connection, normalized, now);
         if (outcome === "duplicate") duplicates += 1;
         else imported += 1;
@@ -121,7 +144,7 @@ export const pollIntegrationsOnce = async ({ now = () => new Date() } = {}) => {
         "UPDATE integration_connections SET last_checked_at = ?, last_error = NULL WHERE id = ? AND business_id = ?",
         [now().toISOString(), connection.id, connection.business_id],
       );
-      results.push({ connection_id: connection.id, imported, duplicates, status });
+      results.push({ connection_id: connection.id, imported, duplicates, cancelled, status });
     } catch (error) {
       await pool.query(
         "UPDATE integration_connections SET last_checked_at = ?, last_error = ? WHERE id = ? AND business_id = ?",
@@ -154,10 +177,26 @@ const persistPolledOrder = async (connection, normalized, now) => {
       "INSERT INTO integration_events (id, business_id, integration_connection_id, external_order_id, direction, event_type, status, payload, processed_at) VALUES (?, ?, ?, ?, 'inbound', 'order.received', 'processed', ?, ?)",
       [randomUUID(), connection.business_id, connection.id, normalized.external_order_id, JSON.stringify(normalized), now().toISOString()],
     );
+    const externalOrderRowId = randomUUID();
     await dbConnection.query(
       "INSERT INTO external_orders (id, business_id, integration_connection_id, external_order_id, status, payload, received_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      [randomUUID(), connection.business_id, connection.id, normalized.external_order_id, normalizeOpenDeliveryStatus(normalized.status) || "received", JSON.stringify(normalized), normalized.received_at || now().toISOString()],
+      [externalOrderRowId, connection.business_id, connection.id, normalized.external_order_id, normalizeOpenDeliveryStatus(normalized.status) || "received", JSON.stringify(normalized), normalized.received_at || now().toISOString()],
     );
+
+    // Food apps land straight in the kitchen queue.
+    if (isFoodAppProvider(connection.provider) && normalizeOpenDeliveryStatus(normalized.status) !== OPEN_DELIVERY_STATUS.CANCELLED) {
+      const kitchenOrderId = await createKitchenOrderForExternal(dbConnection, {
+        businessId: connection.business_id,
+        provider: connection.provider,
+        connectionId: connection.id,
+        externalOrderId: normalized.external_order_id,
+        order: normalized,
+      });
+      if (kitchenOrderId) {
+        await dbConnection.query("UPDATE external_orders SET order_id = ? WHERE id = ?", [kitchenOrderId, externalOrderRowId]);
+      }
+    }
+
     await dbConnection.commit();
     return "imported";
   } catch (error) {
@@ -173,6 +212,59 @@ const persistPolledOrder = async (connection, normalized, now) => {
 const requestProviderBody = async (url, token) => {
   const { requestPublicHttpsBody } = await import("./outbound-request.js");
   return requestPublicHttpsBody(url, { method: "GET", headers: { Authorization: `Bearer ${token}` } });
+};
+
+/**
+ * Send the provider search again to fetch a single order's current state.
+ * Returns the raw provider order, or null when it is no longer listed.
+ */
+const researchProviderOrder = async (url, token, externalOrderId) => {
+  const body = await requestProviderBody(url, token);
+  if (Buffer.byteLength(body, "utf8") > MAX_POLL_PAGE_BYTES) throw new Error("Provider poll response exceeded 256 KB");
+  const payload = JSON.parse(body);
+  const orders = extractOrders(payload);
+  return orders.find((rawOrder) => extractExternalOrderId(rawOrder) === externalOrderId) || null;
+};
+
+/**
+ * Marks the external order cancelled and removes the linked kitchen order.
+ */
+const cancelExternalOrder = async (connection, externalOrderId, now) => {
+  const dbConnection = await pool.getConnection();
+  try {
+    await dbConnection.beginTransaction();
+    const [existing] = await dbConnection.query(
+      "SELECT id, order_id, status FROM external_orders WHERE integration_connection_id = ? AND external_order_id = ? LIMIT 1 FOR UPDATE",
+      [connection.id, externalOrderId],
+    );
+    if (!existing.length) {
+      await dbConnection.rollback();
+      return false;
+    }
+    const external = existing[0];
+    if (external.status === "cancelled") {
+      await dbConnection.commit();
+      return false; // already removed
+    }
+    await dbConnection.query(
+      "INSERT INTO integration_events (id, business_id, integration_connection_id, external_order_id, direction, event_type, status, payload, processed_at) VALUES (?, ?, ?, ?, 'inbound', 'order.cancelled', 'processed', ?, ?)",
+      [randomUUID(), connection.business_id, connection.id, externalOrderId, JSON.stringify({ external_order_id: externalOrderId, status: OPEN_DELIVERY_STATUS.CANCELLED }), now().toISOString()],
+    );
+    await dbConnection.query(
+      "UPDATE external_orders SET status = 'cancelled', last_error = NULL WHERE id = ? AND business_id = ?",
+      [external.id, connection.business_id],
+    );
+    if (external.order_id) {
+      await cancelKitchenOrderForExternal(dbConnection, { businessId: connection.business_id, orderId: external.order_id });
+    }
+    await dbConnection.commit();
+    return true;
+  } catch (error) {
+    await dbConnection.rollback();
+    throw error;
+  } finally {
+    dbConnection.release();
+  }
 };
 
 export const startPollingLoop = ({ intervalMs = DEFAULT_POLL_INTERVAL_MS, onTick } = {}) => {

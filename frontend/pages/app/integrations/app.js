@@ -25,6 +25,7 @@ const PROVIDERS = [
 const TERMINAL_PROVIDERS = [
   ["stone", "Stone"], ["pagbank", "PagBank"], ["getnet", "Getnet"], ["cielo", "Cielo"],
   ["rede", "Rede"], ["sicredi", "Sicredi"], ["sicoob", "Sicoob"], ["generic", "Genérico"],
+  ["fax", "maquinha fax"],
 ];
 const GATEWAY_PROVIDERS = [
   ["mercadopago", "Mercado Pago"], ["pagbank", "PagBank"], ["asaas", "Asaas"],
@@ -113,8 +114,22 @@ const renderProviders = () => {
     </article>
   ` : "";
 
-  providersRoot.innerHTML = cards + paymentCard + aiCard;
-  if (!cards && !paymentCard && !aiCard) {
+  const maquinhaVisible = "maquinha fax".includes(term) || "fax".includes(term) || "máquina".includes(term) || "maquina".includes(term) || "pagamento".includes(term);
+  const maquinhaState = terminals.some((t) => t.provider === "fax" && t.active) ? "online" : "idle";
+  const maquinhaLabel = maquinhaState === "online" ? "Configurado" : "Conectar";
+  const maquinhaCard = maquinhaVisible ? `
+    <article class="provider-card provider-card--${maquinhaState}" data-provider="fax">
+      <img class="provider-card__mark" src="assets/card.webp" alt="" aria-hidden="true" />
+      <div class="provider-card__name">maquinha fax</div>
+      <div class="provider-card__state" data-state aria-label="${maquinhaLabel}"><span class="provider-card__dot"></span></div>
+      <div class="provider-card__actions">
+        <button class="provider-btn provider-btn--primary" type="button" data-payment-open>${maquinhaLabel}</button>
+      </div>
+    </article>
+  ` : "";
+
+  providersRoot.innerHTML = cards + paymentCard + maquinhaCard + aiCard;
+  if (!cards && !paymentCard && !maquinhaCard && !aiCard) {
     providersRoot.innerHTML = `<p class="operation-empty" role="status">Nenhuma integração encontrada</p>`;
   }
 };

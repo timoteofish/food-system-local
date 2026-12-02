@@ -118,10 +118,23 @@
   box-shadow: 0 20px 50px rgba(0,0,0,.5);
 }
 .integration-modal__close {
-  position: absolute; top: 14px; right: 16px;
-  border: 0; background: none; color: var(--muted);
-  font-size: 1.5rem; cursor: pointer;
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-soft);
+  color: var(--danger-text, var(--danger));
+  font: inherit;
+  font-size: 27px;
+  line-height: 1;
+  cursor: pointer;
 }
+.integration-modal__close:focus-visible { outline: 3px solid color-mix(in srgb, var(--danger) 25%, transparent); outline-offset: 2px; }
 .integration-modal__panel h2 { margin: 0 0 8px; font-size: 1.25rem; }
 .integration-modal__hint { margin: 0 0 12px; font-size: .85rem; color: var(--muted); }
 .integration-modal__token-button {

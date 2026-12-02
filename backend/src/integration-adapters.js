@@ -24,6 +24,10 @@ const firstString = (...values) => {
   return "";
 };
 
+/** External order id aliases shared by the webhook and re-search paths. */
+export const extractExternalOrderId = (raw) =>
+  firstString(raw?.id, raw?.orderId, raw?.external_order_id, raw?.receipt?.id);
+
 const centsToAmount = (value) => {
   if (typeof value === "number" && Number.isFinite(value) && value >= 0) return value / 100;
   if (typeof value === "string" && /^\d+$/.test(value)) return Number(value) / 100;
@@ -41,12 +45,7 @@ export const normalizeOpenDeliveryOrder = (raw) => {
     throw new Error("Open Delivery order exceeds the 256 KB payload limit");
   }
 
-  const externalOrderId = firstString(
-    raw.id,
-    raw.orderId,
-    raw.external_order_id,
-    raw.receipt?.id,
-  );
+  const externalOrderId = extractExternalOrderId(raw);
   if (!externalOrderId || externalOrderId.length > MAX_EXTERNAL_ID_LENGTH) {
     throw new Error("Open Delivery order requires an id of at most 190 characters");
   }

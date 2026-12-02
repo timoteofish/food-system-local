@@ -84,7 +84,7 @@ const contentTypes = {
 const safePath = (urlPath) => {
   const requested = decodeURIComponent(String(urlPath || "/").split("?")[0]);
   const relative = requested === "/"
-    ? "index.html"
+    ? "open/index.html"
     : requested.replace(/^\/+/, "").replace(/^frontend\//, "");
   const file = resolve(frontendRoot, normalize(relative));
   const pathFromFrontend = relativePath(frontendRoot, file);
