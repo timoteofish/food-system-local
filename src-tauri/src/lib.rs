@@ -3,11 +3,99 @@
 use tauri::{Manager, RunEvent};
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+fn log_directory() -> PathBuf {
+    if let Ok(directory) = std::env::var("FOOD_SYSTEM_LOG_DIR") {
+        if !directory.trim().is_empty() {
+            return PathBuf::from(directory);
+        }
+    }
+    if let Ok(directory) = std::env::var("FOOD_SYSTEM_DATA_DIR") {
+        if !directory.trim().is_empty() {
+            return PathBuf::from(directory).join("logs");
+        }
+    }
+    std::env::temp_dir().join("food-system-logs")
+}
+
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let mut year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = if month_prime < 10 { month_prime + 3 } else { month_prime - 9 };
+    if month <= 2 {
+        year += 1;
+    }
+    (year, month as u32, day as u32)
+}
+
+fn current_time_parts() -> io::Result<(String, String)> {
+    let duration = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| io::Error::new(io::ErrorKind::Other, error.to_string()))?;
+    let seconds = duration.as_secs();
+    let (year, month, day) = civil_from_days((seconds / 86_400) as i64);
+    let day_seconds = seconds % 86_400;
+    let timestamp = format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        day_seconds / 3600,
+        (day_seconds % 3_600) / 60,
+        day_seconds % 60
+    );
+    let date = format!("{year:04}-{month:02}-{day:02}");
+    Ok((timestamp, date))
+}
+
+fn json_escape(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '"' => escaped.push_str("\\\""),
+            '\\' => escaped.push_str("\\\\"),
+            '\n' => escaped.push_str("\\n"),
+            '\r' => escaped.push_str("\\r"),
+            '\t' => escaped.push_str("\\t"),
+            control if (control as u32) < 0x20 => escaped.push_str(&format!("\\u{:04x}", control as u32)),
+            other => escaped.push(other),
+        }
+    }
+    escaped
+}
+
+fn write_tauri_log(level: &str, message: &str, data: Option<&str>) -> io::Result<()> {
+    let directory = log_directory();
+    fs::create_dir_all(&directory)?;
+    let (timestamp, date) = current_time_parts()?;
+    let path = directory.join(format!("tauri-{date}.log"));
+    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+    let data_part = match data {
+        Some(value) => format!(",\"data\":\"{}\"", json_escape(value)),
+        None => String::new(),
+    };
+    writeln!(
+        file,
+        "{{\"timestamp\":\"{}\",\"source\":\"tauri\",\"level\":\"{}\",\"message\":\"{}\"{}}}",
+        timestamp,
+        json_escape(level),
+        json_escape(message),
+        data_part
+    )
+}
+
+fn tauri_log(level: &str, message: &str, data: Option<&str>) {
+    let _ = write_tauri_log(level, message, data);
+}
+
 
 struct LocalAccessToken {
     value: String,
@@ -128,6 +216,7 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            tauri_log("info", "Tauri setup started", None);
             let mut token_bytes = [0u8; 32];
             getrandom::fill(&mut token_bytes).map_err(|error| format!("Could not create the local access token: {error}"))?;
             let local_access_token = token_bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
@@ -139,9 +228,17 @@ pub fn run() {
                 let resource_dir = app.path().resource_dir()?;
                 let app_data_dir = app.path().app_data_dir()?;
                 fs::create_dir_all(&app_data_dir)?;
+                if std::env::var_os("FOOD_SYSTEM_LOG_DIR").is_none() {
+                    std::env::set_var("FOOD_SYSTEM_LOG_DIR", app_data_dir.join("logs"));
+                }
                 let secret_path = app_data_dir.join("secret.key");
-                let secret_key = load_or_create_secret_key(&secret_path)
-                    .map_err(|error| format!("Could not load the local encryption key: {error}"))?;
+                let secret_key = match load_or_create_secret_key(&secret_path) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        tauri_log("error", "Could not load the local encryption key", Some(&error.to_string()));
+                        return Err(format!("Could not load the local encryption key: {error}").into());
+                    }
+                };
                 let launcher = resource_dir.join("desktop").join("launcher.mjs");
                 #[cfg(target_os = "windows")]
                 let bundled_node = resource_dir.join("desktop").join("runtime").join("node.exe");
@@ -150,7 +247,7 @@ pub fn run() {
                 if !bundled_node.is_file() {
                     return Err("The bundled Node.js runtime was not found. Repair the installation.".into());
                 }
-                let mut child = Command::new(bundled_node)
+                let mut child = match Command::new(bundled_node)
                     .arg(&launcher)
                     .current_dir(&resource_dir)
                     .env("NODE_ENV", "production")
@@ -163,14 +260,29 @@ pub fn run() {
                     .stdout(Stdio::piped())
                     .stderr(Stdio::inherit())
                     .spawn()
-                    .map_err(|error| format!("Could not start the local backend: {error}"))?;
+                {
+                    Ok(child) => {
+                        tauri_log("info", "Local launcher started", None);
+                        child
+                    }
+                    Err(error) => {
+                        tauri_log("error", "Could not start the local backend", Some(&error.to_string()));
+                        return Err(format!("Could not start the local backend: {error}").into());
+                    }
+                };
                 let launcher_stdout = child.stdout.take().ok_or("Could not monitor local API startup")?;
                 let readiness = Arc::clone(&api_ready);
                 std::thread::spawn(move || {
                     for line in BufReader::new(launcher_stdout).lines() {
                         match line {
-                            Ok(line) if line.trim() == "FOOD_SYSTEM_API_LISTENING" => readiness.store(true, Ordering::Release),
-                            Ok(line) if line.trim() == "FOOD_SYSTEM_API_STOPPING" => readiness.store(false, Ordering::Release),
+                            Ok(line) if line.trim() == "FOOD_SYSTEM_API_LISTENING" => {
+                                readiness.store(true, Ordering::Release);
+                                tauri_log("info", "Local API reported listening", None);
+                            }
+                            Ok(line) if line.trim() == "FOOD_SYSTEM_API_STOPPING" => {
+                                readiness.store(false, Ordering::Release);
+                                tauri_log("info", "Local API reported stopping", None);
+                            }
                             Ok(_) => {},
                             Err(_) => break,
                         }
@@ -194,6 +306,7 @@ pub fn run() {
         .expect("Could not build Food System")
         .run(|app_handle, event| {
             if let RunEvent::Exit = event {
+                tauri_log("info", "Application exit requested", None);
                 if let Some(state) = app_handle.try_state::<BackendProcess>() {
                     if let Ok(mut process) = state.0.lock() {
                         if let Some(child) = process.as_mut() {
