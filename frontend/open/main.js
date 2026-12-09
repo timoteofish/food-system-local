@@ -1,3 +1,7 @@
+import { installFrontendLogging } from "../shared/logging/logger.js";
+
+installFrontendLogging();
+
 const landingImage = document.querySelector(".landing__image");
 const landingLoader = document.querySelector(".landing__loader");
 const curtain = document.querySelector(".curtain");

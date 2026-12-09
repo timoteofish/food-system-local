@@ -1,5 +1,6 @@
 import { API_BASE_URL } from "./config.js";
 import { localizeApiError } from "./error-messages.js";
+import { logFrontend } from "../logging/logger.js";
 
 const isLocalAdminApi = (() => {
   try {
@@ -25,6 +26,7 @@ const parseResponse = async (response) => {
 
   if (!response.ok) {
     const message = data.error || data.message || "Request failed";
+    logFrontend("warn", "API request failed", { status: response.status, apiMessage: message, url: response.url });
     const error = new Error(localizeApiError(message));
     error.apiMessage = message;
     error.status = response.status;
@@ -73,6 +75,7 @@ export const apiRequest = async (path, { method = "GET", body, auth = true, idem
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch (error) {
+    logFrontend("error", "API connection failed", { method, path, url: `${API_BASE_URL}${path}`, error });
     throw new Error("Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.", { cause: error });
   }
 
@@ -110,6 +113,7 @@ export const apiDownloadRequest = async (path) => {
       redirect: "error",
     });
   } catch (error) {
+    logFrontend("error", "API download connection failed", { path, url: `${API_BASE_URL}${path}`, error });
     throw new Error("Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.", { cause: error });
   }
 
@@ -117,6 +121,7 @@ export const apiDownloadRequest = async (path) => {
     let data = {};
     try { data = await response.json(); } catch {}
     const message = data.error || data.message || "Request failed";
+    logFrontend("warn", "API download failed", { status: response.status, apiMessage: message, url: response.url });
     const error = new Error(localizeApiError(message));
     error.apiMessage = message;
     error.status = response.status;

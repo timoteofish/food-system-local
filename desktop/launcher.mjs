@@ -10,6 +10,18 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { removeStalePlaintextBackups } from "./cleanup-backups.mjs";
 import { loadOrCreateLocalSecret } from "../backend/src/local-secret.js";
+import { makeSafeConsole, writeLog } from "../backend/src/logging.js";
+
+const installConsoleLogging = makeSafeConsole("launcher");
+installConsoleLogging();
+process.on("uncaughtExceptionMonitor", (error, origin) => {
+  writeLog("launcher", "error", "Uncaught exception", { error, origin });
+});
+process.on("unhandledRejection", (reason) => {
+  writeLog("launcher", "error", "Unhandled promise rejection", { reason });
+  // Attaching this listener suppresses Node's default crash; rethrow to preserve it.
+  setImmediate(() => { throw reason; });
+});
 
 const execFile = promisify(execFileCallback);
 let backend = null;

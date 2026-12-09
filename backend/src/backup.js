@@ -7,6 +7,7 @@ import { registerBackupWorker } from "./restore-coordination.js";
 import { encryptFile, hasSecretKey } from "./security.js";
 import { createBackupName, isSafeBackupName } from "./backup-files.js";
 import { isStorageFull, STORAGE_FULL_SIGNAL } from "./storage-errors.js";
+import { writeLog } from "./logging.js";
 
 // Test-only fault injection: the desktop backup workflow reports cleanup and
 // storage warnings without needing to monkey-patch built-in ESM exports.
@@ -25,8 +26,14 @@ const openTemporaryFile = async (file, flags, mode) => {
 };
 
 process.on("uncaughtExceptionMonitor", (error) => {
-  if (isStorageFull(error)) console.error(STORAGE_FULL_SIGNAL);
-  if (error?.code === "FOOD_SYSTEM_BACKUP_INVALID") console.error("FOOD_SYSTEM_BACKUP_INVALID");
+  if (isStorageFull(error)) {
+    console.error(STORAGE_FULL_SIGNAL);
+    writeLog("backend", "error", STORAGE_FULL_SIGNAL);
+  }
+  if (error?.code === "FOOD_SYSTEM_BACKUP_INVALID") {
+    console.error("FOOD_SYSTEM_BACKUP_INVALID");
+    writeLog("backend", "error", "FOOD_SYSTEM_BACKUP_INVALID");
+  }
 });
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../");
@@ -77,8 +84,13 @@ try {
       if (!backupPublished) throw failures[0].reason;
       cleanupWarning = true;
       console.error("Backup created, but temporary files could not be removed.");
+      writeLog("backend", "warn", "Backup created, but temporary files could not be removed.");
     }
   } finally { closeDatabase(); }
 }
-if (cleanupWarning) console.log("BACKUP_CLEANUP_WARNING");
+if (cleanupWarning) {
+  console.log("BACKUP_CLEANUP_WARNING");
+  writeLog("backend", "warn", "BACKUP_CLEANUP_WARNING");
+}
 console.log(`Backup created: ${output}`);
+writeLog("backend", "info", `Backup created: ${output}`);
