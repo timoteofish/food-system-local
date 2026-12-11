@@ -1,6 +1,9 @@
 backend/.env
 backend/state/secret.key
 backend/state/*.sqlite*
+backend/database/runtime/secret.key
+backend/database/runtime/*.sqlite*
+backend/database/runtime/*.lock
 node_modules/
 state/backups/
 src-tauri/target/

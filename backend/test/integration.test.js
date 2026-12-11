@@ -53,7 +53,7 @@ integrationTest("API completes the local restaurant operation flow", async () =>
   });
   await request(`/businesses/${businessId}`, {
     method: "PATCH", headers: auth,
-    body: JSON.stringify({ settings: { gradient_start: "#112233", gradient_end: "#334455", gradient_angle: 45, menu_banner: "Welcome", show_all_products: false, selected_categories: ["Integration"], api_token: "must-not-be-public" } }),
+    body: JSON.stringify({ settings: { menu_banner: "Welcome", show_all_products: false, selected_categories: ["Integration"], api_token: "must-not-be-public" } }),
   });
   const menu = await request(`/menu/${table.table.public_token}`);
   assert.equal(menu.table.id, table.table.id);
@@ -61,7 +61,7 @@ integrationTest("API completes the local restaurant operation flow", async () =>
   assert.equal(menu.business_id, businessId);
   assert.equal(menu.business_name, registered.business.name);
   assert.equal(menu.products[0].id, product.product.id);
-  assert.equal(menu.gradient_start, "#112233");
+  assert.equal(menu.primary_color, registered.business.primary_color);
   assert.deepEqual(menu.selected_categories, ["Integration"]);
   assert.equal(menu.api_token, undefined);
   assert.equal(menu.settings, undefined);

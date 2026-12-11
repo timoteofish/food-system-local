@@ -1,11 +1,23 @@
+import { existsSync } from "node:fs";
 import { mkdir, open, readdir, rm, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const configuredDataDir = process.env.FOOD_SYSTEM_DATA_DIR || path.join(backendRoot, "state");
-export const databasePath = path.resolve(process.env.FOOD_SYSTEM_DB_PATH || path.join(configuredDataDir, "food-system.sqlite"));
+const defaultDataDir = path.join(backendRoot, "database", "runtime");
+const legacyDataDir = path.join(backendRoot, "state");
+const configuredDataDir = process.env.FOOD_SYSTEM_DATA_DIR || defaultDataDir;
+const resolveDatabasePath = () => {
+  if (process.env.FOOD_SYSTEM_DB_PATH) return path.resolve(process.env.FOOD_SYSTEM_DB_PATH);
+  const candidate = path.resolve(configuredDataDir, "food-system.sqlite");
+  const legacy = path.join(legacyDataDir, "food-system.sqlite");
+  // Until an existing installation moves its files, keep using the old state
+  // directory instead of starting from an empty database.
+  if (!existsSync(candidate) && path.resolve(configuredDataDir) === path.resolve(defaultDataDir) && existsSync(legacy)) return legacy;
+  return candidate;
+};
+export const databasePath = resolveDatabasePath();
 const restoreGuard = `${databasePath}.restore-lock`;
 const workerPrefixes = ["print", "backup", "maintenance", "api"].map((kind) => `${path.basename(databasePath)}.${kind}-worker-`);
 

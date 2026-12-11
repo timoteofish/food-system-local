@@ -23,7 +23,7 @@ test("simultaneous first starts preserve one valid database and apply migrations
     const db = new DatabaseSync(path.join(directory, "food-system.sqlite"), { readOnly: true });
     try {
       assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
-      const migrations = (await readdir(path.join("sqlite", "migrations"))).filter((name) => /^\d+_[a-z0-9_-]+\.sql$/i.test(name));
+      const migrations = (await readdir(path.join("database", "migrations"))).filter((name) => /^\d+_[a-z0-9_-]+\.sql$/i.test(name));
       assert.equal(db.prepare("SELECT count(*) AS count FROM app_schema_migrations").get().count, migrations.length + 1);
     } finally { db.close(); }
     assert.deepEqual((await readdir(directory)).filter((name) => name.includes(".create-")), []);
@@ -98,7 +98,7 @@ test("recent terminal delivery lookup uses the partial ordered index", async () 
   const db = new DatabaseSync(":memory:");
   try {
     db.exec("CREATE TABLE delivery_assignments(id TEXT PRIMARY KEY, business_id TEXT, status TEXT, updated_at TEXT)");
-    db.exec(await readFile("sqlite/migrations/011_delivery_terminal_index.sql", "utf8"));
+    db.exec(await readFile("database/migrations/011_delivery_terminal_index.sql", "utf8"));
     const plan = db.prepare("EXPLAIN QUERY PLAN SELECT id FROM delivery_assignments WHERE business_id = ? AND status IN ('delivered','cancelled') ORDER BY updated_at DESC, id DESC LIMIT 50").all("business").map((row) => row.detail).join(" ");
     assert.match(plan, /idx_delivery_terminal_recent/);
     assert.doesNotMatch(plan, /TEMP B-TREE/);

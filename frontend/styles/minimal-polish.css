@@ -167,9 +167,7 @@ th{
 
 .menu-sidebar .profile-btn,
 .menu-qr__button,
-.preview-stats article,
-.menu-preview[data-style="premium"] .menu-item,
-.menu-preview[data-style="editorial"] .menu-item{
+.preview-stats article{
   box-shadow:none !important;
 }
 

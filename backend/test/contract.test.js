@@ -10,7 +10,7 @@ const readFrontend = (file) => fs.readFile(new URL(`../../frontend/${file}`, imp
 const readRoot = (file) => fs.readFile(new URL(`../../${file}`, import.meta.url), "utf8");
 
 test("schema contains the operational tables", async () => {
-  const sql = await read("sqlite/schema.sql");
+  const sql = await read("database/schema.sql");
   for (const table of ["users", "businesses", "categories", "products", "restaurant_tables", "orders", "order_items", "cash_movements"]) assert.match(sql, new RegExp(`CREATE TABLE IF NOT EXISTS "${table}"`));
 });
 
@@ -19,7 +19,7 @@ test("SQLite is the only database engine and its schema is created locally", asy
   const migrationRunner = await read("src/migrate.js");
   const config = await read("src/config.js");
   const packageJson = JSON.parse(await read("package.json"));
-  const schema = await read("sqlite/schema.sql");
+  const schema = await read("database/schema.sql");
   assert.match(db, /new DatabaseSync\(temporaryPath/);
   assert.match(db, /CREATE TABLE IF NOT EXISTS app_schema_migrations/);
   assert.match(db, /sqlite_initial_schema/);
@@ -34,7 +34,7 @@ test("SQLite is the only database engine and its schema is created locally", asy
 });
 
 test("schema contains the integration boundary tables", async () => {
-  const sql = await read("sqlite/schema.sql");
+  const sql = await read("database/schema.sql");
   for (const table of ["integration_connections", "external_orders", "integration_events", "delivery_assignments"]) assert.match(sql, new RegExp(`CREATE TABLE IF NOT EXISTS "${table}"`));
   assert.match(sql, /uq_external_order_provider_id/);
 });
@@ -47,7 +47,7 @@ test("public menu responses use an allowlisted flat shape", async () => {
   const apiClient = await readFrontend("shared/api/client.js");
   assert.match(menu, /business_id: business\.id/);
   assert.match(menu, /products: categories\.flatMap/);
-  assert.match(menu, /gradient_start:/);
+  assert.match(menu, /primary_color: safeColor\(business\.primary_color/);
   assert.match(menu, /selected_categories: selectedCategories/);
   assert.match(menu, /delivery_fee: deliveryFee\(settings\)/);
   assert.doesNotMatch(menu, /\.\.\.settings/);
@@ -59,13 +59,13 @@ test("public menu responses use an allowlisted flat shape", async () => {
 });
 
 test("schema contains inventory and recipe tables", async () => {
-  const sql = await read("sqlite/schema.sql");
+  const sql = await read("database/schema.sql");
   for (const table of ["inventory_items", "product_ingredients", "inventory_movements"]) assert.match(sql, new RegExp(`CREATE TABLE IF NOT EXISTS "${table}"`));
   assert.match(sql, /uq_inventory_order_item/);
 });
 
 test("schema contains operational management tables", async () => {
-  const sql = await read("sqlite/schema.sql");
+  const sql = await read("database/schema.sql");
   for (const table of ["cash_register_sessions", "customers", "suppliers", "discounts", "loyalty_accounts"]) assert.match(sql, new RegExp(`CREATE TABLE IF NOT EXISTS "${table}"`));
 });
 
@@ -505,7 +505,8 @@ test("Tauri resources preserve the paths used by the packaged launcher", async (
   const launcher = await readRoot("desktop/launcher.mjs");
   assert.deepEqual(config.bundle.resources, {
     "../backend/src/": "backend/src/",
-    "../backend/sqlite/": "backend/sqlite/",
+    "../backend/database/schema.sql": "backend/database/schema.sql",
+    "../backend/database/migrations/": "backend/database/migrations/",
     "../backend/node_modules/": "backend/node_modules/",
     "../backend/package.json": "backend/package.json",
     "../desktop/launcher.mjs": "desktop/launcher.mjs",
@@ -536,7 +537,7 @@ test("database queries and migrations use local SQLite", async () => {
 });
 
 test("orders persist and apply discount totals", async () => {
-  const sql = await read("sqlite/schema.sql");
+  const sql = await read("database/schema.sql");
   const routes = await read("src/routes/orders.js");
   assert.match(sql, /discount_amount/);
   assert.match(routes, /Invalid or expired discount code/);
@@ -581,7 +582,7 @@ test("catalog updates validate tenant-owned relations and database field bounds"
 
 test("backend request limit and SQLite image column support product images", async () => {
   const server = await read("src/server.js");
-  const createSchema = await read("sqlite/schema.sql");
+  const createSchema = await read("database/schema.sql");
   assert.match(server, /bodyLimit: 5 \* 1024 \* 1024/);
   assert.match(createSchema, /"image_url" TEXT DEFAULT NULL/);
 });
@@ -868,7 +869,7 @@ test("integration routes expose connection and event boundaries", async () => {
   assert.match(routes, /Object\.keys\(credentials\)\.some\(\(key\) => key !== "webhook_secret"\)/);
   assert.doesNotMatch(routes, /credentials\.api_token/);
   assert.doesNotMatch(routes, /success: connected|return \{ connected,/);
-  const schema = await read("sqlite/schema.sql");
+  const schema = await read("database/schema.sql");
   assert.match(schema, /"status" IN \('disconnected', 'pending', 'reachable', 'error', 'disabled'\)/);
   assert.match(schema, /"last_checked_at" TEXT DEFAULT NULL/);
   assert.match(routes, /last_checked_at/);
@@ -1136,7 +1137,7 @@ test("inventory batch operations cap work and stay within database decimal range
 });
 
 test("order schema persists public customer names", async () => {
-  const migration = await read("sqlite/schema.sql");
+  const migration = await read("database/schema.sql");
   const orders = await read("src/routes/orders.js");
   const businesses = await read("src/routes/businesses.js");
   const auth = await readFrontend("shared/auth/auth.js");
@@ -1147,7 +1148,7 @@ test("order schema persists public customer names", async () => {
 });
 
 test("order schema has a business-scoped idempotency key", async () => {
-  const key = await read("sqlite/schema.sql");
+  const key = await read("database/schema.sql");
   assert.match(key, /"idempotency_key" TEXT DEFAULT NULL/);
   assert.match(key, /"idempotency_hash" TEXT DEFAULT NULL/);
   assert.match(key, /uq_orders_business_idempotency` UNIQUE \(`business_id`,`idempotency_key`\)/);
@@ -1155,7 +1156,7 @@ test("order schema has a business-scoped idempotency key", async () => {
 
 test("courier location writes are throttled and retain only the latest position", async () => {
   const delivery = await read("src/routes/delivery.js");
-  const migration = await read("sqlite/schema.sql");
+  const migration = await read("database/schema.sql");
   const server = await read("src/server.js");
   const db = await read("src/db.js");
   assert.match(delivery, /const courierLocationWrites = new Map\(\)/);
@@ -1276,7 +1277,7 @@ test("legacy text translation leaves keyed data-i18n content to its semantic tra
 });
 
 test("local team is a business-scoped roster and does not claim per-person access control", async () => {
-  const sql = await read("sqlite/schema.sql");
+  const sql = await read("database/schema.sql");
   const routes = await read("src/routes/platform.js");
   const page = await readFrontend("pages/app/team/index.html");
   const app = await readFrontend("pages/app/team/app.js");
@@ -1300,7 +1301,7 @@ test("local team is a business-scoped roster and does not claim per-person acces
 test("local administrator mutations are written to the audit log without a fake user account", async () => {
   const audit = await read("src/audit.js");
   const server = await read("src/server.js");
-  const schema = await read("sqlite/schema.sql");
+  const schema = await read("database/schema.sql");
   assert.match(audit, /if \(!user\) return/);
   assert.match(audit, /const auditUserId = user\.local \? null : user\.id \|\| null/);
   assert.match(audit, /user\.business_id \|\| null, auditUserId/);
@@ -1359,7 +1360,7 @@ test("SQLite backup and restore recognize the active database schema", async () 
 test("payment integrations expose terminal and gateway boundaries", async () => {
   const routes = await read("src/routes/payments.js");
   const adapters = await read("src/payment-adapters.js");
-  const migration = await read("sqlite/migrations/014_payment_integrations.sql");
+  const migration = await read("database/migrations/014_payment_integrations.sql");
   const server = await read("src/server.js");
 
   assert.match(server, /import paymentRoutes from "\.\/routes\/payments\.js"/);

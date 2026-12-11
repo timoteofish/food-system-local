@@ -11,10 +11,6 @@ let settings = {
   businessName: "",
   menuName: "",
   primaryColor: "#b4232f",
-  style: "clean",
-  gradientStart: "#b4232f",
-  gradientEnd: "#252221",
-  gradientAngle: 140,
   menuBanner: "",
   deliveryFee: 0,
   showAllProducts: true,
@@ -128,27 +124,24 @@ const getPaymentLabel = (method) => {
   return translate("Pix");
 };
 
+// Text on a filled surface must be chosen for contrast: dark text on light colors and white text on dark colors.
+const readableTextColor = (color) => {
+  const rgb = /^#([\da-f]{6})$/i.exec(color || "")?.[1];
+  if (!rgb) return "#ffffff";
+  const luminance = [0, 2, 4].reduce((sum, offset, index) => {
+    const channel = Number.parseInt(rgb.slice(offset, offset + 2), 16) / 255;
+    const linear = channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    return sum + linear * [0.2126, 0.7152, 0.0722][index];
+  }, 0);
+  return luminance > 0.179 ? "#111111" : "#ffffff";
+};
+
 const applyHeroTheme = () => {
-  const accent = settings.primaryColor || "#b4232f";
-  const start = settings.gradientStart || accent;
-  const end = settings.gradientEnd || "#252221";
-  const angle = Number(settings.gradientAngle ?? 135);
-  const rgb = start.match(/^#([\da-f]{6})$/i)?.[1];
-  const luminance = rgb
-    ? [0, 2, 4].reduce((sum, offset, index) => {
-        const channel = Number.parseInt(rgb.slice(offset, offset + 2), 16) / 255;
-        const linear = channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-        return sum + linear * [0.2126, 0.7152, 0.0722][index];
-      }, 0)
-    : 0;
-  elements.preview.dataset.style = settings.style || "clean";
-  elements.preview.dataset.mood = settings.heroMood || "hero";
-  const densityValue = Number(settings.menuDensity ?? 50);
-  elements.preview.dataset.density =
-    densityValue < 34 ? "spacious" : densityValue > 66 ? "compact" : "balanced";
-  elements.preview.style.setProperty("--menu-accent", accent);
-  elements.preview.style.setProperty("--menu-header-text", luminance > 0.179 ? "#111111" : "#ffffff");
-  elements.preview.style.setProperty("--menu-gradient", `linear-gradient(${angle}deg, ${start}, ${end})`);
+  const color = settings.primaryColor || "#b4232f";
+  const textColor = readableTextColor(color);
+  elements.preview.style.setProperty("--menu-highlight", color);
+  elements.preview.style.setProperty("--menu-header-text", textColor);
+  elements.preview.style.setProperty("--menu-button-text", textColor);
 };
 
 const getVisibleProducts = () => {
@@ -343,10 +336,6 @@ const loadPublicMenuData = async () => {
     businessName: data.business_name || settings.businessName,
     menuName: data.menu_name || settings.menuName,
     primaryColor: data.primary_color || settings.primaryColor,
-    style: data.style || settings.style,
-    gradientStart: data.gradient_start || settings.gradientStart,
-    gradientEnd: data.gradient_end || settings.gradientEnd,
-    gradientAngle: data.gradient_angle || settings.gradientAngle,
     menuBanner: data.menu_banner || settings.menuBanner,
     deliveryFee: Number(data.delivery_fee ?? 0),
     showAllProducts: data.show_all_products ?? settings.showAllProducts,

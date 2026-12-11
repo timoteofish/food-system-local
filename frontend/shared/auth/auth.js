@@ -254,10 +254,6 @@ export const saveMenuSettingsRemote = async (settings, { expectedSettings: expec
     try { currentSettings = JSON.parse(currentSettings); } catch { currentSettings = {}; }
   }
   const menuChanges = Object.fromEntries(Object.entries({
-    gradient_start: settings.gradientStart,
-    gradient_end: settings.gradientEnd,
-    gradient_angle: settings.gradientAngle,
-    style: settings.style,
     menu_banner: settings.menuBanner,
     delivery_fee: settings.deliveryFee,
     show_all_products: settings.showAllProducts,
@@ -267,7 +263,6 @@ export const saveMenuSettingsRemote = async (settings, { expectedSettings: expec
     name: settings.businessName,
     description: settings.menuName,
     primary_color: settings.primaryColor,
-    theme_style: settings.style,
     expected_settings: expectedSettings,
     expected_business: expectedBusiness,
     settings: {

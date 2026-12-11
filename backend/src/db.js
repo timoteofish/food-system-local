@@ -1,16 +1,28 @@
 import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { chmod, link, lstat, mkdir, open, readFile, rename, rm, readdir } from "node:fs/promises";
+import { access, chmod, link, lstat, mkdir, open, readFile, rename, rm, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { databasePath } from "./restore-coordination.js";
 
 const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const schemaPath = path.join(backendRoot, "sqlite", "schema.sql");
+const databaseRoot = path.join(backendRoot, "database");
+const legacySqliteRoot = path.join(backendRoot, "sqlite");
+const exists = async (target) => {
+  try { await access(target); return true; }
+  catch (error) { if (error.code === "ENOENT") return false; throw error; }
+};
+// Prefer the consolidated database directory, but keep reading the pre-move
+// layout so an installation updated in place still starts before its files move.
+const schemaPath = await exists(path.join(databaseRoot, "schema.sql"))
+  ? path.join(databaseRoot, "schema.sql")
+  : path.join(legacySqliteRoot, "schema.sql");
 export { databasePath };
 const schema = await readFile(schemaPath, "utf8");
-const migrationsPath = path.join(backendRoot, "sqlite", "migrations");
+const migrationsPath = await exists(path.join(databaseRoot, "migrations"))
+  ? path.join(databaseRoot, "migrations")
+  : path.join(legacySqliteRoot, "migrations");
 const sqliteMigrations = await Promise.all((await readdir(migrationsPath)).filter((name) => /^\d+_[a-z0-9_-]+\.sql$/i.test(name)).sort().map(async (name) => ({ name, sql: await readFile(path.join(migrationsPath, name), "utf8") })));
 const knownSchemaVersions = new Set(["sqlite_initial_schema", "025_mariadb_schema_baseline", ...sqliteMigrations.map(({ name }) => name.replace(/\.sql$/i, ""))]);
 

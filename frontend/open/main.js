@@ -4,9 +4,7 @@ installFrontendLogging();
 
 const landingImage = document.querySelector(".landing__image");
 const landingLoader = document.querySelector(".landing__loader");
-const curtain = document.querySelector(".curtain");
 let redirectTimer;
-let navigationTimer;
 
 const redirectToMain = () => {
   window.location.replace("../index.html");
@@ -15,10 +13,7 @@ const redirectToMain = () => {
 const revealLoader = () => {
   landingLoader?.classList.add("is-visible");
   window.clearTimeout(redirectTimer);
-  redirectTimer = window.setTimeout(() => {
-    curtain?.classList.add("curtain--closing");
-    navigationTimer = window.setTimeout(redirectToMain, 700);
-  }, 1400);
+  redirectTimer = window.setTimeout(redirectToMain, 1400);
 };
 
 const revealImage = () => {
