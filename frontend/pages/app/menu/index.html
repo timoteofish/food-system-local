@@ -68,18 +68,11 @@
               <h2 data-i18n="menuContentPresentation">Content and presentation</h2>
             </div>
             <p id="menuSaveStatus" class="menu-save-status" role="status" aria-live="polite" hidden></p>
-            <button class="btn btn--secondary menu-save-retry" id="menuSaveRetry" type="button" hidden data-i18n="saveAgainLabel">Save again</button>
             <div class="field"><label for="businessName" data-i18n="businessNameLabel">Business name</label><input id="businessName" placeholder="Ex.: Café da Montanha" /></div>
             <div class="field"><label for="menuName" data-i18n="menuTitleLabel">Menu title</label><input id="menuName" placeholder="Ex.: Cardápio do café" /></div>
             <div class="field"><label for="menuBanner" data-i18n="customerNoticeLabel">Short customer notice</label><textarea id="menuBanner" rows="3" placeholder="Ex.: Aceitamos pedidos até as 22h"></textarea></div>
             <div class="field"><label for="deliveryFeeSetting" data-i18n="deliveryFeeLabel">Delivery fee (R$)</label><input id="deliveryFeeSetting" type="number" min="0" max="99999999.99" step="0.01" inputmode="decimal" aria-describedby="deliveryFeeHelp" /><small id="deliveryFeeHelp" data-i18n="deliveryFeeHelp">This amount is calculated by the server and shown on the public menu.</small></div>
-            <div class="field"><label for="primaryColor" data-i18n="brandColorLabel">Brand color</label><input id="primaryColor" type="color" /></div>
-            <input id="gradientStart" type="hidden" />
-            <input id="gradientEnd" type="hidden" />
-            <input id="gradientAngle" type="hidden" />
-            <input id="visualStyle" type="hidden" value="clean" />
-            <input id="heroMood" type="hidden" value="minimal" />
-            <input id="menuDensity" type="hidden" value="42" />
+            <div class="field"><label for="primaryColor" data-i18n="menuHighlightColorLabel">Highlight color</label><input id="primaryColor" type="color" /><small id="menuHighlightColorHelp" data-i18n="menuHighlightColorHelp">Applied to the business name background, the Add buttons and the menu title.</small></div>
             <div class="menu-categories">
               <div class="menu-categories__head">
                 <p class="menu-categories__title" data-i18n="menuCategoriesLabel">Categories</p>
@@ -90,6 +83,7 @@
               </div>
               <div class="category-list category-list--menu" id="categoryList"></div>
               <small class="menu-categories__help" data-i18n="categorySelectionHelp">Desmarque “Mostrar todos os produtos” para escolher categorias.</small>
+              <button class="btn btn--secondary menu-save-retry" id="menuSaveRetry" type="button" hidden data-i18n="saveAgainLabel">Save again</button>
             </div>
           </aside>
           <section class="preview-area">

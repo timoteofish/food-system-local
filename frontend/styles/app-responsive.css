@@ -652,8 +652,7 @@ body.menu-sidebar-collapsed .profile-label,
     font-size:.72rem !important;
   }
 
-  .menu-item,
-  .menu-preview[data-style="compact"] .menu-item{
+  .menu-item{
     grid-template-columns:56px minmax(0,1fr) 96px !important;
     gap:14px !important;
     padding:12px !important;

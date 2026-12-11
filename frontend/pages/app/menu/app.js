@@ -38,12 +38,6 @@ const fields = {
   businessName: document.getElementById("businessName"),
   menuName: document.getElementById("menuName"),
   primaryColor: document.getElementById("primaryColor"),
-  gradientStart: document.getElementById("gradientStart"),
-  gradientEnd: document.getElementById("gradientEnd"),
-  gradientAngle: document.getElementById("gradientAngle"),
-  visualStyle: document.getElementById("visualStyle"),
-  heroMood: document.getElementById("heroMood"),
-  menuDensity: document.getElementById("menuDensity"),
   menuBanner: document.getElementById("menuBanner"),
   deliveryFee: document.getElementById("deliveryFeeSetting"),
   showAllProducts: document.getElementById("showAllProducts"),
@@ -96,10 +90,6 @@ const applyBusinessMenuSettings = async () => {
       ? ""
       : business?.description ?? settings.menuName,
     primaryColor: business?.primary_color || settings.primaryColor,
-    style: remoteSettings.style || business?.theme_style || settings.style,
-    gradientStart: remoteSettings.gradient_start ?? settings.gradientStart,
-    gradientEnd: remoteSettings.gradient_end ?? settings.gradientEnd,
-    gradientAngle: remoteSettings.gradient_angle ?? settings.gradientAngle,
     menuBanner: remoteSettings.menu_banner ?? settings.menuBanner,
     deliveryFee: remoteSettings.delivery_fee ?? settings.deliveryFee,
     showAllProducts: remoteSettings.show_all_products ?? settings.showAllProducts,
@@ -112,7 +102,6 @@ const applyBusinessMenuSettings = async () => {
   fields.menuName.value = settings.menuName || "";
   fields.primaryColor.value = settings.primaryColor;
   if (fields.menuBanner) fields.menuBanner.value = settings.menuBanner || "";
-  if (fields.visualStyle) fields.visualStyle.value = settings.style;
   if (fields.showAllProducts) fields.showAllProducts.checked = settings.showAllProducts !== false;
   if (fields.deliveryFee) fields.deliveryFee.value = String(settings.deliveryFee ?? 0);
 };
@@ -295,23 +284,24 @@ const syncCategoryField = () => {
   });
 };
 
-const applyPreviewGradient = () => {
-  const start = fields.gradientStart?.value || settings.gradientStart || settings.primaryColor || "#c52236";
-  const end = fields.gradientEnd?.value || settings.gradientEnd || "#191919";
-  const angle = Number(fields.gradientAngle?.value ?? settings.gradientAngle ?? 140);
-  const rgb = start.match(/^#([\da-f]{6})$/i)?.[1];
-  const luminance = rgb
-    ? [0, 2, 4].reduce((sum, offset, index) => {
-        const channel = Number.parseInt(rgb.slice(offset, offset + 2), 16) / 255;
-        const linear = channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-        return sum + linear * [0.2126, 0.7152, 0.0722][index];
-      }, 0)
-    : 0;
-  preview.wrapper.style.setProperty("--menu-header-text", luminance > 0.179 ? "#111111" : "#ffffff");
-  preview.wrapper.style.setProperty("--menu-gradient", `linear-gradient(${angle}deg, ${start}, ${end})`);
-  preview.wrapper.style.setProperty("--menu-gradient-start", start);
-  preview.wrapper.style.setProperty("--menu-gradient-end", end);
-  preview.wrapper.style.setProperty("--menu-gradient-angle", `${angle}deg`);
+// Text on a filled surface must be chosen for contrast: dark text on light colors and white text on dark colors.
+const readableTextColor = (color) => {
+  const rgb = /^#([\da-f]{6})$/i.exec(color || "")?.[1];
+  if (!rgb) return "#ffffff";
+  const luminance = [0, 2, 4].reduce((sum, offset, index) => {
+    const channel = Number.parseInt(rgb.slice(offset, offset + 2), 16) / 255;
+    const linear = channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    return sum + linear * [0.2126, 0.7152, 0.0722][index];
+  }, 0);
+  return luminance > 0.179 ? "#111111" : "#ffffff";
+};
+
+const applyPreviewColors = () => {
+  const color = fields.primaryColor.value || settings.primaryColor || "#c52236";
+  const textColor = readableTextColor(color);
+  preview.wrapper.style.setProperty("--menu-highlight", color);
+  preview.wrapper.style.setProperty("--menu-header-text", textColor);
+  preview.wrapper.style.setProperty("--menu-button-text", textColor);
 };
 
 const getFilteredProducts = () => {
@@ -410,7 +400,7 @@ const renderMenuLoadError = () => {
   syncCategoryField();
   setMenuEditorDisabled(true);
   showMenuLoadError();
-  applyPreviewGradient();
+  applyPreviewColors();
   preview.business.textContent = settings.businessName || "Food System";
   preview.title.textContent = settings.menuName || translate("menuTitle");
   preview.banner.textContent = settings.menuBanner || "";
@@ -528,23 +518,22 @@ const downloadQrAsPdf = async () => {
 const render = () => {
   if (menuLoadFailed) return;
 
-  preview.wrapper.dataset.style = settings.style;
-  preview.wrapper.style.setProperty("--menu-accent", settings.primaryColor);
-  preview.wrapper.dataset.mood = settings.heroMood || "hero";
-  const densityValue = Number(settings.menuDensity ?? 50);
-  preview.wrapper.dataset.density =
-    densityValue < 34 ? "spacious" : densityValue > 66 ? "compact" : "balanced";
   preview.business.textContent = settings.businessName || "Food System";
   preview.title.textContent = settings.menuName || translate("menuDigitalTitle");
   preview.banner.textContent = settings.menuBanner?.trim() || "";
   preview.banner.hidden = !settings.menuBanner?.trim();
-  applyPreviewGradient();
+  applyPreviewColors();
 
+  const selected = settings.selectedCategories || [];
+  // "All" is the default view. When a specific category is picked, it becomes
+  // the only active chip, so the row behaves like a single-choice selector.
+  const activeCategory = settings.showAllProducts !== false
+    ? ALL_CATEGORIES
+    : (selected.find((name) => categoryNames.includes(name)) ?? null);
   preview.categories.innerHTML = getCategoryOptions()
     .map(
       (category) => {
-        const selected = settings.selectedCategories || [];
-        const active = settings.showAllProducts || (category !== ALL_CATEGORIES && selected.includes(category));
+        const active = category === activeCategory;
         return `<button class="chip ${active ? "active" : ""}" type="button" data-category="${escapeHtml(category)}" aria-pressed="${active}">${category === ALL_CATEGORIES ? escapeHtml(translate("all")) : escapeHtml(category)}</button>`;
       }
     )
@@ -601,12 +590,6 @@ const syncFromFields = () => {
     businessName: fields.businessName.value,
     menuName: fields.menuName.value,
     primaryColor: fields.primaryColor.value,
-    gradientStart: fields.gradientStart.value,
-    gradientEnd: fields.gradientEnd.value,
-    gradientAngle: fields.gradientAngle.value,
-    style: fields.visualStyle.value,
-    heroMood: fields.heroMood.value,
-    menuDensity: fields.menuDensity.value,
     menuBanner: fields.menuBanner?.value || "",
     deliveryFee: fields.deliveryFee ? Number(fields.deliveryFee.value || 0) : settings.deliveryFee ?? 0,
     showAllProducts: fields.showAllProducts?.checked ?? true,
@@ -628,23 +611,11 @@ Object.entries(fields).forEach(([key, field]) => {
     field.checked = settings.showAllProducts !== false;
   } else {
     field.value =
-        key === "visualStyle"
-          ? settings.style
-          : key === "heroMood"
-            ? settings.heroMood || "hero"
-          : key === "menuDensity"
-              ? settings.menuDensity ?? 50
-              : key === "menuBanner"
-                ? settings.menuBanner || ""
-              : key === "deliveryFee"
-                ? settings.deliveryFee ?? 0
-              : key === "gradientAngle"
-                ? settings.gradientAngle ?? 135
-                  : key === "gradientStart"
-                    ? settings.gradientStart || settings.primaryColor || "#c52236"
-                  : key === "gradientEnd"
-                    ? settings.gradientEnd || "#191919"
-              : settings[key] || "";
+        key === "menuBanner"
+          ? settings.menuBanner || ""
+          : key === "deliveryFee"
+            ? settings.deliveryFee ?? 0
+            : settings[key] || "";
   }
   field.addEventListener("input", syncFromFields);
   field.addEventListener("change", syncFromFields);
@@ -677,6 +648,11 @@ tableShortcutList?.replaceChildren(
 );
 
 fields.showAllProducts?.addEventListener("change", () => {
+  // When leaving "All", keep a single active category so the selector is never empty.
+  if (!fields.showAllProducts.checked && categoryNames.length) {
+    const current = (settings.selectedCategories || []).find((name) => categoryNames.includes(name));
+    if (!current) settings.selectedCategories = [categoryNames[0]];
+  }
   syncCategoryField();
   syncFromFields();
 });
@@ -700,12 +676,11 @@ preview.categories.addEventListener("click", (event) => {
   }
 
   fields.showAllProducts.checked = false;
-  const input = fields.categoryList?.querySelector(`input[value="${CSS.escape(category)}"]`);
-  if (input) {
-    input.checked = !input.checked;
-    const wrapper = input.closest(".category-check");
-    wrapper?.classList.toggle("is-active", input.checked);
-  }
+  // A single category is selected at a time: clicking one replaces the current choice.
+  fields.categoryList?.querySelectorAll('input[type="checkbox"]').forEach((input) => {
+    input.checked = input.value === category;
+    input.closest(".category-check")?.classList.toggle("is-active", input.checked);
+  });
   syncCategoryField();
   syncFromFields();
 });
@@ -815,12 +790,6 @@ const initializeMenu = async () => {
   if (typeof settings.showAllProducts !== "boolean") {
     settings.showAllProducts = true;
   }
-  if (fields.gradientStart && !settings.gradientStart) settings.gradientStart = settings.primaryColor || "#c52236";
-  if (fields.gradientEnd && !settings.gradientEnd) settings.gradientEnd = "#191919";
-  if (fields.gradientAngle && settings.gradientAngle == null) settings.gradientAngle = 140;
-  if (fields.gradientStart) fields.gradientStart.value = settings.gradientStart;
-  if (fields.gradientEnd) fields.gradientEnd.value = settings.gradientEnd;
-  if (fields.gradientAngle) fields.gradientAngle.value = String(settings.gradientAngle);
   syncCategoryField();
   setMenuEditorDisabled(false);
   render();

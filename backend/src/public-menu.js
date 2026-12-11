@@ -39,17 +39,12 @@ export const createPublicMenu = (business, sourceCategories, table = null) => {
   const categories = showAllProducts
     ? allCategories
     : allCategories.filter((category) => selectedCategories.includes(category.name));
-  const angle = Number(settings.gradient_angle);
 
   return {
     business_id: business.id,
     business_name: business.name,
     menu_name: business.description === "Local application" ? "" : business.description || "",
     primary_color: safeColor(business.primary_color, "#b4232f"),
-    style: settings.style === "clean" ? settings.style : "clean",
-    gradient_start: safeColor(settings.gradient_start, safeColor(business.primary_color, "#b4232f")),
-    gradient_end: safeColor(settings.gradient_end, "#252221"),
-    gradient_angle: Number.isFinite(angle) && angle >= 0 && angle <= 360 ? angle : 140,
     menu_banner: typeof settings.menu_banner === "string" ? settings.menu_banner.slice(0, 500) : "",
     delivery_fee: deliveryFee(settings),
     show_all_products: showAllProducts,

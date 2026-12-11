@@ -40,7 +40,8 @@
     "icon": ["icons/icon.png", "icons/icon.ico"],
     "resources": {
       "../backend/src/": "backend/src/",
-      "../backend/sqlite/": "backend/sqlite/",
+      "../backend/database/schema.sql": "backend/database/schema.sql",
+      "../backend/database/migrations/": "backend/database/migrations/",
       "../backend/node_modules/": "backend/node_modules/",
       "../backend/package.json": "backend/package.json",
       "../desktop/launcher.mjs": "desktop/launcher.mjs",

@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { chmod, link, lstat, mkdir, open, readFile, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 
@@ -64,8 +65,18 @@ export const ensureLocalSecretKey = async ({ backendRoot, projectRoot = path.res
   if ((process.env.NODE_ENV || "development") === "production") {
     throw new Error("FOOD_SYSTEM_SECRET_KEY must be configured in production.");
   }
+  const defaultDataDir = path.join(backendRoot, "database", "runtime");
+  const legacyDataDir = path.join(backendRoot, "state");
+  const configuredDataDir = path.resolve(process.env.FOOD_SYSTEM_DATA_DIR || defaultDataDir);
+  // Reuse the key from the pre-move state directory until the operator moves
+  // it, otherwise encrypted backups would become unreadable.
+  const dataDir = !existsSync(path.join(configuredDataDir, "secret.key"))
+    && configuredDataDir === path.resolve(defaultDataDir)
+    && existsSync(path.join(legacyDataDir, "secret.key"))
+    ? legacyDataDir
+    : configuredDataDir;
   const key = await loadOrCreateLocalSecret({
-    dataDir: process.env.FOOD_SYSTEM_DATA_DIR || path.join(backendRoot, "state"),
+    dataDir,
     backupDir: process.env.FOOD_SYSTEM_BACKUP_DIR || path.join(projectRoot, "state", "backups"),
   });
   process.env.FOOD_SYSTEM_SECRET_KEY = key;

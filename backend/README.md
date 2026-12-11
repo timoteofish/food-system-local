@@ -6,10 +6,11 @@ This directory contains the local HTTP API, SQLite persistence layer, database a
 
 ```text
 backend/
-├── sql/
-│   └── migrations/       # Ordered legacy MariaDB schema/migration history
-├── sqlite/
-│   └── schema.sql        # Current SQLite schema used when creating a local database
+├── database/
+│   ├── schema.sql        # Current SQLite schema used when creating a local database
+│   ├── migrations/       # Ordered incremental SQLite migrations applied on open
+│   ├── legacy-mariadb-migrations/ # Historical MariaDB migrations (reference only)
+│   └── runtime/          # Local database files, worker locks, and secret.key (not committed)
 ├── src/
 │   ├── routes/           # Fastify route plugins, grouped by product area (includes payments.js)
 │   ├── payment-adapters.js # Terminal/gateway protocol payload builders and parsers
@@ -51,11 +52,13 @@ The API is versioned under `/api/v1`. Order creation and status changes validate
 
 ## Persistence and schema
 
-The active local database is SQLite and is opened through Node's built-in `node:sqlite`. `src/db.js` creates a new database from `sqlite/schema.sql`, enables foreign keys, WAL mode, a five-second busy timeout, and full synchronous writes. A single synchronous SQLite connection is exposed through an asynchronous compatibility adapter named `pool`; a mutex serializes access and keeps transactions on that connection. It is not a multi-connection database pool.
+The active local database is SQLite and is opened through Node's built-in `node:sqlite`. `src/db.js` creates a new database from `database/schema.sql`, enables foreign keys, WAL mode, a five-second busy timeout, and full synchronous writes. A single synchronous SQLite connection is exposed through an asynchronous compatibility adapter named `pool`; a mutex serializes access and keeps transactions on that connection. It is not a multi-connection database pool.
 
-By default, the desktop launcher sets `FOOD_SYSTEM_DATA_DIR` to the application's user-data directory. Outside the launcher, the database defaults to `backend/state/food-system.sqlite`; `FOOD_SYSTEM_DB_PATH` can override the path. On POSIX systems, the database and its default data directory are restricted to the current user. The source `npm start` and `npm run dev` commands create and reuse a local `secret.key` in the data directory so encrypted backups and integration credentials work during development. Keep this key with the encrypted backups. If encrypted backups exist but the key is missing, startup stops instead of generating a key that cannot restore them.
+By default, the desktop launcher sets `FOOD_SYSTEM_DATA_DIR` to the application's user-data directory. Outside the launcher, the database defaults to `backend/database/runtime/food-system.sqlite`; `FOOD_SYSTEM_DB_PATH` can override the path. For compatibility with an installation that has not moved its files yet, if that consolidated database is absent and `backend/state/food-system.sqlite` exists, `src/db.js` keeps using the old file (and reuses `backend/state/secret.key`) instead of creating an empty database. On POSIX systems, the database and its default data directory are restricted to the current user. The source `npm start` and `npm run dev` commands create and reuse a local `secret.key` in the data directory so encrypted backups and integration credentials work during development. Keep this key with the encrypted backups. If encrypted backups exist but the key is missing, startup stops instead of generating a key that cannot restore them.
 
-`sqlite/schema.sql` creates the baseline schema. Numbered files in `sqlite/migrations/` are incremental SQLite migrations; `src/db.js` applies each unapplied file transactionally whenever the database opens, including after restore. Files in `sql/migrations/` are historical MariaDB migrations; the current application does not import a MariaDB database. `src/migrate.js` checks the SQLite baseline. Do not edit a historical MariaDB file to change an installed SQLite database.
+`database/schema.sql` creates the baseline schema. Numbered files in `database/migrations/` are incremental SQLite migrations; `src/db.js` applies each unapplied file transactionally whenever the database opens, including after restore. Files in `database/legacy-mariadb-migrations/` are historical MariaDB migrations; the current application does not import a MariaDB database. `src/db.js` still reads `sqlite/schema.sql` and `sqlite/migrations/` as a fallback when the consolidated database assets are not present, so in-place upgrades keep working. `src/migrate.js` checks the SQLite baseline. Do not edit a historical MariaDB file to change an installed SQLite database.
+
+To finish an in-place upgrade whose data still lives in `backend/state/`, stop the API and every worker first, then move `food-system.sqlite`, `food-system.sqlite-wal`, `food-system.sqlite-shm`, the worker `.lock` marker, and `secret.key` together into `backend/database/runtime/`, and restart. Never move the database while a server or worker is running: an open WAL can lose or corrupt committed data. Encrypted backups continue to use `backend/state/backups` unless `FOOD_SYSTEM_BACKUP_DIR` says otherwise.
 
 ## Backups and restore behavior
 
