@@ -1,6 +1,6 @@
 import { getBusiness, getMenuSettings, getSession, saveBusiness, saveMenuSettings, setSession } from "../data/storage.js";
 import { bootstrapApi, completeBusinessOnboarding, isUsingApi, requireAuth, saveBusinessProfileRemote } from "../auth/auth.js";
-import { checkForSystemUpdates } from "../auth/auth.js";
+import { authorizeUpdateDownload, checkForSystemUpdates } from "../auth/auth.js";
 import { pingApi } from "../api/client.js";
 import { escapeHtml, safeImageUrl } from "../utils/utils.js";
 import { applyLegacyTranslations, getLegacyTranslationCandidates, translate } from "../i18n/i18n.js";
@@ -1062,7 +1062,19 @@ export const initProfileMenu = () => {
         updateCurrent.hidden = false;
         updateNotes.textContent = translate(result.notes || "The system is up to date");
         updateNotes.hidden = false;
-        updateFeedback.textContent = translate("A new version is available. Installation is manual.");
+        const canInstall = Boolean(result.download_available && window.__TAURI__?.core?.invoke);
+        updateFeedback.textContent = translate(canInstall ? "A new version is ready to install" : "A new version is available. Installation is manual.");
+        let installButton = panel.querySelector("[data-update-install]");
+        if (canInstall && !installButton) {
+          installButton = document.createElement("button");
+          installButton.type = "button";
+          installButton.className = "btn btn--primary";
+          installButton.dataset.updateInstall = "";
+          installButton.textContent = translate("Install update");
+          updateFeedback.after(installButton);
+        } else if (!canInstall && installButton) {
+          installButton.remove();
+        }
       } else {
         updateCurrent.textContent = translate("The system is up to date");
         updateCurrent.hidden = false;
@@ -1093,7 +1105,41 @@ export const initProfileMenu = () => {
     }
   };
 
+  const installUpdate = async () => {
+    if (!updateFeedback) return;
+    const invoke = window.__TAURI__?.core?.invoke;
+    if (!invoke) {
+      updateFeedback.hidden = false;
+      updateFeedback.textContent = translate("Update installation requires the desktop application");
+      return;
+    }
+    updateFeedback.hidden = false;
+    updateFeedback.textContent = translate("Downloading and verifying update");
+    if (updateCheck) { updateCheck.disabled = true; updateCheck.textContent = translate("Installing update"); }
+    try {
+      const metadata = await authorizeUpdateDownload();
+      await invoke("install_update", {
+        url: metadata.url,
+        sha256: metadata.sha256,
+        signature: metadata.signature,
+        publicKey: metadata.public_key,
+        version: metadata.version,
+      });
+      updateFeedback.textContent = translate("Update installed The application will now close");
+      setTimeout(() => closeApplication(), 1500);
+    } catch (error) {
+      updateFeedback.textContent = translate(error?.message || "Could not install the update");
+      if (updateCheck) { updateCheck.disabled = false; updateCheck.textContent = translate("Check now"); }
+    }
+  };
+
   updateCheck?.addEventListener("click", checkSystemUpdate);
+  panel.addEventListener("click", (event) => {
+    const button = event.target instanceof Element ? event.target.closest("[data-update-install]") : null;
+    if (!button) return;
+    event.preventDefault();
+    void installUpdate();
+  });
   profile.addEventListener("click", (event) => {
     const openButton = event.target instanceof Element ? event.target.closest("[data-profile-open]") : null;
     if (!openButton || !profile.contains(openButton)) return;

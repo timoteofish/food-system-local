@@ -1,0 +1,1 @@
+{"timestamp":"2026-12-14T18:54:44.756Z","source":"frontend","level":"warn","message":"API request failed","data":{"status":400,"apiMessage":"Bad Request","url":"http://127.0.0.1:3000/api/v1/businesses/00000000-0000-4000-8000-000000000001"}}

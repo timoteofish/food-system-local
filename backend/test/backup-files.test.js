@@ -59,14 +59,12 @@ test("concurrent backups with the same name do not overwrite the winner", { time
 test("a published backup reports a temporary-file cleanup failure", { timeout: 30000 }, async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "food-backup-cleanup-failure-"));
   const backupDir = path.join(directory, "backups");
-  const preload = path.join(directory, "fail-cleanup.mjs");
   try {
-    await writeFile(preload, `import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module'; const original=fs.promises.rm; fs.promises.rm=async (file, options) => { if (String(file).includes('/.backup-') && String(file).endsWith('.sqlite')) { const error=new Error('simulated cleanup failure'); error.code='EACCES'; throw error; } return original(file, options); }; syncBuiltinESMExports();`);
-    const env = { ...process.env, FOOD_SYSTEM_DATA_DIR: directory, FOOD_SYSTEM_BACKUP_DIR: backupDir, FOOD_SYSTEM_SECRET_KEY: "backup-cleanup-test-key-0123456789" };
+    const env = { ...process.env, FOOD_SYSTEM_DATA_DIR: directory, FOOD_SYSTEM_BACKUP_DIR: backupDir, FOOD_SYSTEM_SECRET_KEY: "backup-cleanup-test-key-0123456789", FOOD_SYSTEM_TEST_CLEANUP_FAILURE: "1" };
     delete env.FOOD_SYSTEM_DB_PATH;
     delete env.FOOD_SYSTEM_INTERNAL_RESTORE_BACKUP;
     const result = await new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, ["--import", preload, "src/backup-local.js"], { env, stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(process.execPath, ["src/backup-local.js"], { env, stdio: ["ignore", "pipe", "pipe"] });
       let stdout = "", stderr = "";
       child.stdout.on("data", (data) => { stdout += data; });
       child.stderr.on("data", (data) => { stderr += data; });

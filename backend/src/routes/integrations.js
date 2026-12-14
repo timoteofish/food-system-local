@@ -7,6 +7,7 @@ import { requestPublicHttps } from "../outbound-request.js";
 import { canTransitionOrderStatus } from "../order-status.js";
 import { normalizeOpenDeliveryOrder, normalizeOpenDeliveryStatus, OPEN_DELIVERY_STATUS } from "../integration-adapters.js";
 import { isFoodAppProvider, createKitchenOrderForExternal, cancelKitchenOrderForExternal } from "../integration-kitchen.js";
+import { sendOrderToProvider, syncOrderStatusToProvider, PROVIDER_ADAPTERS } from "../provider-adapters.js";
 
 const providers = new Set(["ifood", "99food", "keeta", "delivery_logistics", "payment", "ai_model"]);
 const connectionStatuses = new Set(["disconnected", "pending", "error", "disabled"]);
@@ -88,20 +89,32 @@ export default async function integrationRoutes(app) {
     if (!hasSecretKey()) return reply.code(503).send({ error: "FOOD_SYSTEM_SECRET_KEY is not configured" });
     const credentials = request.body?.credentials;
     if (!credentials || typeof credentials !== "object" || Array.isArray(credentials)) return reply.badRequest("Credentials are required");
-    if (Object.keys(credentials).some((key) => key !== "webhook_secret")) {
-      return reply.badRequest("Provider API credentials are not supported; only the generic webhook signing secret can be stored");
+    const allowedCredentialKeys = ["webhook_secret", "access_token"];
+    if (Object.keys(credentials).some((key) => !allowedCredentialKeys.includes(key))) {
+      return reply.badRequest("Only the webhook signing secret and a provider access token can be stored");
     }
     const serializedCredentials = JSON.stringify(credentials);
     if (Buffer.byteLength(serializedCredentials, "utf8") > 32 * 1024) return reply.badRequest("Credentials exceed the 32 KB storage limit");
-    if (typeof credentials.webhook_secret !== "string" || credentials.webhook_secret.length < 16 || credentials.webhook_secret.length > 512) {
+    if (credentials.webhook_secret !== undefined && (typeof credentials.webhook_secret !== "string" || credentials.webhook_secret.length < 16 || credentials.webhook_secret.length > 512)) {
       return reply.badRequest("Webhook secrets must contain 16 to 512 characters");
+    }
+    if (credentials.access_token !== undefined && (typeof credentials.access_token !== "string" || !credentials.access_token.trim() || credentials.access_token.length > 2048)) {
+      return reply.badRequest("Provider access tokens must contain 1 to 2048 characters");
     }
     const [connections] = await pool.query("SELECT id FROM integration_connections WHERE id = ? AND business_id = ? LIMIT 1", [request.params.id, request.params.businessId]);
     if (!connections.length) return reply.notFound("Integration not found");
-    await pool.query(
-      "INSERT INTO secure_secrets (id, business_id, secret_name, encrypted_value) VALUES (?, ?, ?, ?) ON CONFLICT(business_id, secret_name) DO UPDATE SET encrypted_value = excluded.encrypted_value, updated_at = CURRENT_TIMESTAMP",
-      [randomUUID(), request.params.businessId, `integration:${request.params.id}`, encryptSecret(serializedCredentials)],
-    );
+    if (credentials.webhook_secret !== undefined) {
+      await pool.query(
+        "INSERT INTO secure_secrets (id, business_id, secret_name, encrypted_value) VALUES (?, ?, ?, ?) ON CONFLICT(business_id, secret_name) DO UPDATE SET encrypted_value = excluded.encrypted_value, updated_at = CURRENT_TIMESTAMP",
+        [randomUUID(), request.params.businessId, `integration:${request.params.id}`, encryptSecret(JSON.stringify({ webhook_secret: credentials.webhook_secret }))],
+      );
+    }
+    if (credentials.access_token !== undefined) {
+      await pool.query(
+        "INSERT INTO secure_secrets (id, business_id, secret_name, encrypted_value) VALUES (?, ?, ?, ?) ON CONFLICT(business_id, secret_name) DO UPDATE SET encrypted_value = excluded.encrypted_value, updated_at = CURRENT_TIMESTAMP",
+        [randomUUID(), request.params.businessId, `integration:${request.params.id}:api`, encryptSecret(JSON.stringify({ access_token: credentials.access_token }))],
+      );
+    }
     await pool.query("UPDATE integration_connections SET status = 'pending', last_error = NULL WHERE id = ? AND business_id = ?", [request.params.id, request.params.businessId]);
     await audit(request, user, "integration.credentials_updated", "integration", request.params.id, { fields: Object.keys(credentials) });
     return { stored: true };
@@ -256,5 +269,56 @@ export default async function integrationRoutes(app) {
       await audit(request, user, "external_order.updated", "external_order", request.params.id, { status: status || null, order_id: linkedOrderId });
       return { updated: true, external_order: { id: request.params.id, status: status || externalOrders[0].status, order_id: linkedOrderId } };
     } catch (error) { await connection.rollback(); throw error; } finally { connection.release(); }
+  });
+
+  const loadProviderConnection = async (request, reply) => {
+    const user = await requireRole(request, reply, ["owner", "manager"]);
+    if (!user) return null;
+    const [rows] = await pool.query("SELECT id, provider, settings FROM integration_connections WHERE id = ? AND business_id = ? LIMIT 1", [request.params.id, request.params.businessId]);
+    if (!rows.length) { reply.notFound("Integration not found"); return null; }
+    let settings;
+    try { settings = typeof rows[0].settings === "string" ? JSON.parse(rows[0].settings) : rows[0].settings || {}; }
+    catch { reply.code(500).send({ error: "Integration settings are invalid" }); return null; }
+    let token = "";
+    const [secrets] = await pool.query("SELECT encrypted_value FROM secure_secrets WHERE business_id = ? AND secret_name = ? LIMIT 1", [request.params.businessId, `integration:${request.params.id}:api`]);
+    if (secrets.length) {
+      try { token = String(JSON.parse(decryptSecret(secrets[0].encrypted_value)).access_token || ""); } catch {}
+    }
+    return { user, provider: rows[0].provider, settings, token };
+  };
+
+  app.post("/api/v1/businesses/:businessId/integrations/:id/send-order", async (request, reply) => {
+    if (!(await requireRole(request, reply, ["owner", "manager"]))) return;
+    const context = await loadProviderConnection(request, reply);
+    if (!context) return;
+    if (!PROVIDER_ADAPTERS[context.provider]) return reply.badRequest("This provider does not support outbound orders");
+    const order = request.body?.order;
+    if (!isJsonObject(order) || !order.id) return reply.badRequest("A valid order is required");
+    try {
+      const result = await sendOrderToProvider({ settings: context.settings, token: context.token, order });
+      await audit(request, context.user, "integration.order_sent", "integration", request.params.id, { provider: context.provider, order_id: order.id, status: result.status });
+      return { sent: true, provider: PROVIDER_ADAPTERS[context.provider].label, status: result.status, response: result.response };
+    } catch (error) {
+      await audit(request, context.user, "integration.order_send_failed", "integration", request.params.id, { provider: context.provider, error: error.message.slice(0, 200) });
+      return reply.code(502).send({ error: error.message });
+    }
+  });
+
+  app.patch("/api/v1/businesses/:businessId/integrations/:id/sync-status", async (request, reply) => {
+    if (!(await requireRole(request, reply, ["owner", "manager"]))) return;
+    const context = await loadProviderConnection(request, reply);
+    if (!context) return;
+    if (!PROVIDER_ADAPTERS[context.provider]?.supportsStatusSync) return reply.badRequest("This provider does not support status synchronization");
+    const { external_order_id: externalOrderId, status } = request.body || {};
+    if (typeof externalOrderId !== "string" || !externalOrderId.trim() || externalOrderId.length > 190) return reply.badRequest("external_order_id must contain 1 to 190 characters");
+    if (typeof status !== "string" || !externalStatuses.has(status)) return reply.badRequest("Invalid external order status");
+    try {
+      const result = await syncOrderStatusToProvider({ settings: context.settings, token: context.token, externalOrderId, status });
+      await audit(request, context.user, "integration.status_synced", "integration", request.params.id, { provider: context.provider, external_order_id: externalOrderId, status });
+      return { synced: true, provider: PROVIDER_ADAPTERS[context.provider].label, status: result.status };
+    } catch (error) {
+      await audit(request, context.user, "integration.status_sync_failed", "integration", request.params.id, { provider: context.provider, error: error.message.slice(0, 200) });
+      return reply.code(502).send({ error: error.message });
+    }
   });
 }

@@ -19,6 +19,18 @@ if (rawUpdateUrl) {
   }
   updateUrl = parsedUpdateUrl.toString();
 }
+const rawFiscalProviderUrl = process.env.FISCAL_PROVIDER_URL || "";
+let fiscalProviderUrl = "";
+if (rawFiscalProviderUrl) {
+  let parsedFiscalProviderUrl;
+  try { parsedFiscalProviderUrl = new URL(rawFiscalProviderUrl); }
+  catch { throw new Error("FISCAL_PROVIDER_URL must be a valid HTTPS URL"); }
+  if (parsedFiscalProviderUrl.protocol !== "https:" || parsedFiscalProviderUrl.username || parsedFiscalProviderUrl.password || parsedFiscalProviderUrl.hash) {
+    throw new Error("FISCAL_PROVIDER_URL must be a valid HTTPS URL without embedded credentials or a fragment");
+  }
+  fiscalProviderUrl = parsedFiscalProviderUrl.toString();
+}
+const fiscalProviderToken = process.env.FISCAL_PROVIDER_TOKEN || "";
 const updateSha256 = process.env.UPDATE_SHA256 || "";
 const updateSignature = process.env.UPDATE_SIGNATURE || "";
 const updatePublicKey = process.env.UPDATE_PUBLIC_KEY || "";
@@ -43,6 +55,8 @@ export const config = {
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean),
+  fiscalProviderUrl,
+  fiscalProviderToken,
   localAccessToken: process.env.FOOD_SYSTEM_LOCAL_ACCESS_TOKEN || "",
   allowLocalHeader: nodeEnv !== "production" && isLoopback(host) && process.env.ALLOW_LOCAL_HEADER !== "false",
   sessionDays: Math.max(1, numberFromEnv("SESSION_DAYS", 7)),

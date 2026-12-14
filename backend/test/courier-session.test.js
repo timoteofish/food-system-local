@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
-const source = (await readFile("../frontend/pages/courier/app.js", "utf8")).replace(/^import .*;\n/gm, "");
+const source = (await readFile("../frontend/pages/courier/app.js", "utf8")).replace(/^import .*;\r?\n/gm, "");
 const deferred = () => {
   let resolve;
   let reject;

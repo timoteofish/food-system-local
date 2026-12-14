@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { pool } from "../db.js";
 import { requireRole } from "./auth.js";
 import { audit } from "../audit.js";
+import { config } from "../config.js";
+import { issueFiscalDocument } from "../fiscal-provider.js";
 
 const MAX_FISCAL_PAYLOAD_BYTES = 256 * 1024;
 const fiscalView = (row) => ({ ...row, payload: typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload, response_payload: typeof row.response_payload === "string" && row.response_payload ? JSON.parse(row.response_payload) : row.response_payload });
@@ -13,7 +15,7 @@ export default async function fiscalRoutes(app) {
     const [rows] = await pool.query("SELECT * FROM fiscal_documents WHERE business_id = ? ORDER BY created_at DESC", [request.params.businessId]);
     return {
       documents: rows.map(fiscalView),
-      configuration: { issuanceAvailable: false },
+      configuration: { issuanceAvailable: Boolean(config.fiscalProviderUrl) },
     };
   });
 
@@ -38,7 +40,38 @@ export default async function fiscalRoutes(app) {
   });
 
   app.post("/api/v1/businesses/:businessId/fiscal/documents/:id/issue", async (request, reply) => {
-    if (!(await requireRole(request, reply))) return;
-    return reply.code(503).send({ error: "Fiscal issuance is disabled until a certified provider integration and legally complete document payloads are implemented." });
+    const user = await requireRole(request, reply);
+    if (!user) return;
+    if (!config.fiscalProviderUrl) {
+      return reply.code(503).send({ error: "Fiscal issuance is disabled until a certified provider integration and legally complete document payloads are implemented." });
+    }
+    const [rows] = await pool.query("SELECT * FROM fiscal_documents WHERE id = ? AND business_id = ? AND status = 'draft' LIMIT 1", [request.params.id, request.params.businessId]);
+    if (!rows.length) return reply.notFound("Draft fiscal document not found");
+    const [businessRows] = await pool.query("SELECT id, name, settings FROM businesses WHERE id = ? LIMIT 1", [request.params.businessId]);
+    if (!businessRows.length) return reply.notFound("Business not found");
+    let business;
+    try { business = { ...businessRows[0], ...(typeof businessRows[0].settings === "string" ? JSON.parse(businessRows[0].settings || "{}") : businessRows[0].settings) }; }
+    catch { return reply.badRequest("Business profile contains invalid settings"); }
+
+    let result;
+    try {
+      result = await issueFiscalDocument({
+        url: config.fiscalProviderUrl,
+        token: config.fiscalProviderToken,
+        document: fiscalView(rows[0]),
+        business,
+      });
+    } catch (error) {
+      await pool.query("UPDATE fiscal_documents SET status = 'rejected', error_message = ? WHERE id = ? AND business_id = ?", [error.message.slice(0, 1000), request.params.id, request.params.businessId]);
+      await audit(request, user, "fiscal.document_rejected", "fiscal_document", request.params.id, { error: error.message.slice(0, 200) });
+      return reply.code(502).send({ error: error.message });
+    }
+
+    await pool.query(
+      "UPDATE fiscal_documents SET status = ?, number = ?, access_key = ?, provider = ?, response_payload = ?, error_message = ? WHERE id = ? AND business_id = ?",
+      [result.status, result.number || null, result.access_key || null, "configured-provider", JSON.stringify(result.response_payload), result.error_message, request.params.id, request.params.businessId],
+    );
+    await audit(request, user, result.status === "authorized" ? "fiscal.document_authorized" : "fiscal.document_rejected", "fiscal_document", request.params.id, { status: result.status, number: result.number || null });
+    return { document: fiscalView((await pool.query("SELECT * FROM fiscal_documents WHERE id = ? AND business_id = ?", [request.params.id, request.params.businessId]))[0][0]) };
   });
 }

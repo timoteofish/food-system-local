@@ -172,6 +172,22 @@
   color: var(--muted);
 }
 
+.fiscal-document__status--authorized {
+  border-color: color-mix(in srgb, var(--success, #16a34a) 25%, var(--line));
+  background: color-mix(in srgb, var(--success, #16a34a) 10%, var(--surface));
+  color: var(--success-text, var(--success, #16a34a));
+}
+.fiscal-document__status--rejected {
+  border-color: rgba(180, 35, 24, .18);
+  background: var(--danger-soft);
+  color: var(--danger-text, var(--danger));
+}
+.fiscal-document__status--pending {
+  border-color: color-mix(in srgb, #d97706 25%, var(--line));
+  background: color-mix(in srgb, #d97706 10%, var(--surface));
+  color: #b45309;
+}
+
 .fiscal-document__error {
   padding: 10px 11px;
   border: 1px solid rgba(180, 35, 24, .15);

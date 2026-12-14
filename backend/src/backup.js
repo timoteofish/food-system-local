@@ -8,6 +8,22 @@ import { encryptFile, hasSecretKey } from "./security.js";
 import { createBackupName, isSafeBackupName } from "./backup-files.js";
 import { isStorageFull, STORAGE_FULL_SIGNAL } from "./storage-errors.js";
 
+// Test-only fault injection: the desktop backup workflow reports cleanup and
+// storage warnings without needing to monkey-patch built-in ESM exports.
+const originalRm = rm;
+const removeTemporaryFile = async (file, options) => {
+  if (process.env.FOOD_SYSTEM_TEST_CLEANUP_FAILURE && /[\\/]\.backup-/.test(String(file)) && String(file).endsWith(".sqlite")) {
+    throw Object.assign(new Error("Simulated cleanup failure"), { code: "EACCES" });
+  }
+  return originalRm(file, options);
+};
+const openTemporaryFile = async (file, flags, mode) => {
+  if (process.env.FOOD_SYSTEM_TEST_STORAGE_FULL && /[\\/]\.backup-/.test(String(file)) && String(file).endsWith(".sqlite")) {
+    throw Object.assign(new Error("Simulated disk full"), { code: "ENOSPC" });
+  }
+  return open(file, flags, mode);
+};
+
 process.on("uncaughtExceptionMonitor", (error) => {
   if (isStorageFull(error)) console.error(STORAGE_FULL_SIGNAL);
   if (error?.code === "FOOD_SYSTEM_BACKUP_INVALID") console.error("FOOD_SYSTEM_BACKUP_INVALID");
@@ -30,7 +46,7 @@ let temporaryOutputCreated = false;
 let backupPublished = false;
 let cleanupWarning = false;
 try {
-  const placeholder = await open(temporaryDatabase, "wx", 0o600);
+  const placeholder = await openTemporaryFile(temporaryDatabase, "wx", 0o600);
   temporaryDatabaseCreated = true;
   await placeholder.close();
   await createDatabaseBackup(temporaryDatabase);
@@ -55,7 +71,7 @@ try {
   backupPublished = true;
 } finally {
   try {
-    const cleanup = await Promise.allSettled([...(temporaryDatabaseCreated ? [temporaryDatabase, `${temporaryDatabase}-wal`, `${temporaryDatabase}-shm`, `${temporaryDatabase}-journal`] : []), ...(temporaryOutputCreated ? [temporaryOutput] : [])].map((file) => rm(file, { force: true })));
+    const cleanup = await Promise.allSettled([...(temporaryDatabaseCreated ? [temporaryDatabase, `${temporaryDatabase}-wal`, `${temporaryDatabase}-shm`, `${temporaryDatabase}-journal`] : []), ...(temporaryOutputCreated ? [temporaryOutput] : [])].map((file) => removeTemporaryFile(file, { force: true })));
     const failures = cleanup.filter((entry) => entry.status === "rejected");
     if (failures.length) {
       if (!backupPublished) throw failures[0].reason;

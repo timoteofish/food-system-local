@@ -49,8 +49,12 @@ document.addEventListener("keydown", (event) => {
 
 const statusLabels = {
   draft: "fiscalDraft",
+  authorized: "fiscalAuthorized",
+  rejected: "fiscalRejected",
+  pending: "fiscalPending",
   legacy: "fiscalLegacyStatus",
 };
+let issuanceAvailable = false;
 const documentTypeLabels = {
   nfce: "NFC-e",
   nfe: "NF-e",
@@ -60,6 +64,7 @@ const documentTypeLabels = {
 const userFacingError = (error) => {
   const raw = error?.apiMessage || error?.message || "fiscalOperationError";
   if (raw.includes("Fiscal issuance is disabled")) return "fiscalIssuanceDisabledError";
+  if (raw.includes("Missing legally required fiscal data")) return raw;
   return "loadRetryError";
 };
 
@@ -79,16 +84,19 @@ const renderDocuments = (visibleDocuments) => {
   }
 
   documentList.innerHTML = visibleDocuments.map((document) => {
-    const statusKey = document.status === "draft" ? "draft" : "legacy";
+    const statusKey = Object.hasOwn(statusLabels, document.status) ? document.status : "legacy";
     const status = translate(statusLabels[statusKey]);
     const documentType = translate(documentTypeLabels[document.document_type] || "fiscalUnknownDocument");
     const identifier = document.number || String(document.id || "").slice(0, 8).toUpperCase();
     const errorMessage = document.error_message
-      ? `<p class="fiscal-document__error">${escapeHtml(translate(document.error_message))}</p>`
+      ? `<p class="fiscal-document__error">${escapeHtml(document.error_message)}</p>`
       : "";
     const issueState = document.status === "draft"
-      ? `<small>${translate("fiscalDraftSavedNotice")}</small>`
-      : `<small>${translate("fiscalLegacyNotice")}</small>`;
+      ? `<small>${translate(issuanceAvailable ? "fiscalDraftSavedNotice" : "fiscalIssuanceDisabled")}</small>`
+      : `<small>${escapeHtml(document.access_key || translate("fiscalLegacyNotice"))}</small>`;
+    const issueButton = document.status === "draft" && issuanceAvailable
+      ? `<button class="btn btn--secondary" type="button" data-fiscal-issue="${escapeHtml(document.id)}">${translate("fiscalIssue")}</button>`
+      : "";
 
     return `
       <article class="operation-card fiscal-item">
@@ -100,6 +108,7 @@ const renderDocuments = (visibleDocuments) => {
         <span class="operation-card__status fiscal-document__status fiscal-document__status--${statusKey}">${status}</span>
         ${errorMessage}
         ${issueState}
+        ${issueButton}
       </article>
     `;
   }).join("");
@@ -123,6 +132,7 @@ const load = async () => {
   try {
     const data = await apiRequest(`/businesses/${businessId}/fiscal/documents`);
     documents = Array.isArray(data.documents) ? data.documents : [];
+    issuanceAvailable = Boolean(data.configuration?.issuanceAvailable);
     applyFilter();
     setLoading(false);
     return true;
@@ -175,6 +185,22 @@ createForm.addEventListener("submit", async (event) => {
     setMessage(fiscalMessage, userFacingError(error), "error");
   } finally {
     createButton.disabled = false;
+  }
+});
+
+documentList.addEventListener("click", async (event) => {
+  const button = event.target instanceof Element ? event.target.closest("[data-fiscal-issue]") : null;
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  setMessage(fiscalMessage, "fiscalIssuing");
+  try {
+    await apiRequest(`/businesses/${businessId}/fiscal/documents/${button.dataset.fiscalIssue}/issue`, { method: "POST" });
+    setMessage(fiscalMessage, "fiscalIssued");
+    await load();
+  } catch (error) {
+    setMessage(fiscalMessage, userFacingError(error), "error");
+  } finally {
+    button.disabled = false;
   }
 });
 

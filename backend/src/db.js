@@ -189,6 +189,16 @@ export const checkDatabase = async () => {
 };
 export const createDatabaseBackup = async (destination) => sqliteBackup(db, destination);
 export const closeDatabase = () => { if (databaseOpen) { db.close(); databaseOpen = false; } };
+// Test-only fault injection for storage failures during database replacement.
+let replaceFailureCount = Number(process.env.FOOD_SYSTEM_TEST_REPLACE_FAILURE || 0);
+const replaceDatabaseFile = async (from, to) => {
+  if (replaceFailureCount > 0 && /\.(restore|recovery)-/.test(String(from)) && String(to) === databasePath) {
+    replaceFailureCount -= 1;
+    throw Object.assign(new Error("Simulated disk full during replacement"), { code: "ENOSPC" });
+  }
+  return rename(from, to);
+};
+
 export const replaceDatabase = async (sourcePath) => {
   const release = await mutex.acquire();
   const previous = `${databasePath}.previous-${process.pid}-${randomUUID()}`;
@@ -203,7 +213,7 @@ export const replaceDatabase = async (sourcePath) => {
     await rename(databasePath, previous);
     try {
       try {
-        await rename(sourcePath, databasePath);
+        await replaceDatabaseFile(sourcePath, databasePath);
       } catch (error) {
         if (error.code !== "EXDEV") throw error;
         // Prepare the replacement on the destination filesystem before publishing it.
@@ -213,7 +223,7 @@ export const replaceDatabase = async (sourcePath) => {
           for await (const chunk of createReadStream(sourcePath)) await destination.writeFile(chunk);
           await destination.sync();
         } finally { await destination.close(); }
-        await rename(crossDeviceStage, databasePath);
+        await replaceDatabaseFile(crossDeviceStage, databasePath);
       }
       if (posix) await chmod(databasePath, 0o600);
       openDatabase();

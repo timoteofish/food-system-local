@@ -14,6 +14,7 @@ import { loadOrCreateLocalSecret } from "../backend/src/local-secret.js";
 const execFile = promisify(execFileCallback);
 let backend = null;
 let backendRestoreInProgress = false;
+let printWorker = null;
 let frontend = null;
 let shuttingDown = false;
 let shutdownPromise = null;
@@ -169,6 +170,13 @@ const shutdown = () => {
         if (backend.connected) backend.disconnect();
         backend.unref();
         return;
+      }
+    }
+    if (printWorker && printWorker.exitCode === null && printWorker.signalCode === null) {
+      const stopped = await waitForChildExit(printWorker, 10_000);
+      if (!stopped) {
+        printWorker.kill();
+        await waitForChildExit(printWorker, 5_000);
       }
     }
     if (backendRestoreInProgress || existsSync(recoveryMarker)) {
@@ -430,6 +438,15 @@ backend = spawn(process.execPath, ["src/server.js"], {
   stdio: ["ignore", "inherit", "inherit", "ipc"],
   env: backendEnv,
 });
+if (process.env.FOOD_SYSTEM_PRINT_WORKER !== "0") {
+  printWorker = spawn(process.execPath, ["src/print-worker.js"], {
+    cwd: backendRoot,
+    stdio: ["ignore", "inherit", "inherit"],
+    env: backendEnv,
+  });
+  printWorker.on("error", (error) => console.warn("Food System print worker failed to start:", error.message));
+}
+
 const apiListening = waitForApiListener(backend);
 backend.on("message", (message) => {
   if (message?.type === "api-stopping") process.stdout.write("FOOD_SYSTEM_API_STOPPING\n");

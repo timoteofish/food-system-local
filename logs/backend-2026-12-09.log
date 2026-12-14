@@ -1,0 +1,3 @@
+{"timestamp":"2026-12-09T23:26:42.302Z","source":"backend","level":"info","message":"SQLite database ready (20 schema baseline record(s))."}
+{"timestamp":"2026-12-09T23:26:42.402Z","source":"backend","level":"info","message":"Seed completed for 00000000-0000-0000-0000-000000000001"}
+{"timestamp":"2026-12-09T23:26:42.627Z","source":"backend","level":"info","message":"SQLite database restored"}

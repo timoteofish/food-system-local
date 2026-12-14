@@ -385,14 +385,20 @@ export default async function inventoryRoutes(app) {
     if (!(await requireRole(request, reply, ["owner", "manager", "staff"]))) return;
     const locationId = request.body?.location_id;
     if (!validLocationId(locationId)) return reply.badRequest("A storage location is required");
+    const scope = request.body?.scope === undefined ? "usable" : request.body.scope;
+    if (!["usable", "physical"].includes(scope)) return reply.badRequest("Stock count scope must be usable or physical");
+    const physicalScope = scope === "physical";
     const connection = await pool.getConnection();
     const countId = randomUUID();
     try {
       await connection.beginTransaction();
       const [locations] = await connection.query("SELECT id FROM inventory_locations WHERE id = ? AND business_id = ? AND active = TRUE", [locationId, request.params.businessId]);
       if (!locations.length) { await connection.rollback(); return reply.badRequest("Storage location does not belong to this business"); }
-      const [items] = await connection.query("SELECT ii.id, COALESCE(SUM(il.current_quantity), 0) AS quantity FROM inventory_items ii LEFT JOIN inventory_lots il ON il.inventory_item_id = ii.id AND il.business_id = ii.business_id AND il.location_id = ? AND il.status = 'active' AND (il.expires_at IS NULL OR il.expires_at >= date('now','localtime')) WHERE ii.business_id = ? AND ii.active = TRUE GROUP BY ii.id", [locationId, request.params.businessId]);
-      await connection.query("INSERT INTO stock_counts (id, business_id, location_id, created_by) VALUES (?, ?, ?, ?)", [countId, request.params.businessId, locationId, request.user?.local ? null : request.user?.id || null]);
+      const expectedQuantitySql = physicalScope
+        ? "COALESCE(SUM(il.current_quantity), 0)"
+        : "COALESCE(SUM(CASE WHEN il.status = 'active' AND (il.expires_at IS NULL OR il.expires_at >= date('now','localtime')) THEN il.current_quantity ELSE 0 END), 0)";
+      const [items] = await connection.query(`SELECT ii.id, ${expectedQuantitySql} AS quantity FROM inventory_items ii LEFT JOIN inventory_lots il ON il.inventory_item_id = ii.id AND il.business_id = ii.business_id AND il.location_id = ? WHERE ii.business_id = ? AND ii.active = TRUE GROUP BY ii.id`, [locationId, request.params.businessId]);
+      await connection.query("INSERT INTO stock_counts (id, business_id, location_id, scope, created_by) VALUES (?, ?, ?, ?, ?)", [countId, request.params.businessId, locationId, scope, request.user?.local ? null : request.user?.id || null]);
       for (const item of items) await connection.query("INSERT INTO stock_count_items (id, business_id, stock_count_id, inventory_item_id, expected_quantity) VALUES (?, ?, ?, ?, ?)", [randomUUID(), request.params.businessId, countId, item.id, item.quantity]);
       await connection.commit();
       return reply.code(201).send({ stock_count: { id: countId, location_id: locationId, status: "draft", items: items.length } });
@@ -404,7 +410,7 @@ export default async function inventoryRoutes(app) {
     const [counts] = await pool.query("SELECT sc.*, loc.name AS location_name FROM stock_counts sc JOIN inventory_locations loc ON loc.id = sc.location_id WHERE sc.id = ? AND sc.business_id = ?", [request.params.id, request.params.businessId]);
     if (!counts.length) return reply.notFound("Stock count not found");
     const [items] = await pool.query("SELECT ci.inventory_item_id, ii.name, ii.unit, ci.expected_quantity, ci.counted_quantity, ci.variance_reason FROM stock_count_items ci JOIN inventory_items ii ON ii.id = ci.inventory_item_id WHERE ci.stock_count_id = ? ORDER BY ii.name", [request.params.id]);
-    return { stock_count: { ...counts[0], items: items.map((item) => ({ ...item, expected_quantity: Number(item.expected_quantity), counted_quantity: item.counted_quantity === null ? null : Number(item.counted_quantity) })) } };
+    return { stock_count: { ...counts[0], scope: counts[0].scope || "usable", items: items.map((item) => ({ ...item, expected_quantity: Number(item.expected_quantity), counted_quantity: item.counted_quantity === null ? null : Number(item.counted_quantity) })) } };
   });
 
   app.get("/api/v1/businesses/:businessId/inventory/stock-counts", async (request, reply) => {
@@ -446,7 +452,10 @@ export default async function inventoryRoutes(app) {
         if (count.created_by && count.created_by === request.user?.id) { await connection.rollback(); return reply.conflict("A different authorized team member must approve this stock count"); }
         const [rows] = await connection.query("SELECT ci.*, ii.name FROM stock_count_items ci JOIN inventory_items ii ON ii.id = ci.inventory_item_id WHERE ci.stock_count_id = ?", [count.id]);
         for (const row of rows) {
-          const [locationBalances] = await connection.query("SELECT COALESCE(SUM(current_quantity), 0) AS quantity FROM inventory_lots WHERE business_id = ? AND inventory_item_id = ? AND location_id = ? AND status = 'active' AND (expires_at IS NULL OR expires_at >= date('now','localtime'))", [request.params.businessId, row.inventory_item_id, count.location_id]);
+          const balanceSql = count.scope === "physical"
+            ? "SELECT COALESCE(SUM(current_quantity), 0) AS quantity FROM inventory_lots WHERE business_id = ? AND inventory_item_id = ? AND location_id = ?"
+            : "SELECT COALESCE(SUM(current_quantity), 0) AS quantity FROM inventory_lots WHERE business_id = ? AND inventory_item_id = ? AND location_id = ? AND status = 'active' AND (expires_at IS NULL OR expires_at >= date('now','localtime'))";
+          const [locationBalances] = await connection.query(balanceSql, [request.params.businessId, row.inventory_item_id, count.location_id]);
           if (Math.abs(Number(locationBalances[0].quantity) - Number(row.expected_quantity)) >= 0.0005) { await connection.rollback(); return reply.conflict("Inventory changed at this location during the count. Discard it and start a new count."); }
           const variance = (stockUnits(row.counted_quantity) - stockUnits(row.expected_quantity)) / 1000;
           if (Math.abs(variance) < 0.0005) continue;

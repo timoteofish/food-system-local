@@ -103,11 +103,9 @@ test("an encrypted backup and its original key restore on an isolated installati
 
 test("API reports successful backup and restore with cleanup warnings", { timeout: 30000 }, async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "food-api-cleanup-failure-"));
-  const preload = path.join(directory, "fail-cleanup.mjs");
   let installation;
   try {
-    await writeFile(preload, `import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module'; const original=fs.promises.rm; fs.promises.rm=async (file, options) => { if (String(file).includes('/.backup-') && String(file).endsWith('.sqlite')) { const error=new Error('simulated cleanup failure'); error.code='EACCES'; throw error; } return original(file, options); }; syncBuiltinESMExports();`);
-    installation = await startInstallation(path.join(directory, "data"), { NODE_OPTIONS: `--import=${preload}` });
+    installation = await startInstallation(path.join(directory, "data"), { FOOD_SYSTEM_TEST_CLEANUP_FAILURE: "1" });
     await installation.call("/local/business", { method: "PUT", body: { name: "Cleanup test" } });
     const root = `/businesses/${localBusiness}`;
     const databasePath = path.join(directory, "data", "food-system.sqlite");
@@ -147,8 +145,7 @@ test("API reports lack of storage without replacing current data", { timeout: 30
     await installation.call(root, { method: "PATCH", body: { name: "Current data" } });
     await installation.stop();
     installation = null;
-    await writeFile(preload, `import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module'; const original=fs.promises.open; fs.promises.open=async (file, ...args) => { if (String(file).includes('/.backup-') && String(file).endsWith('.sqlite')) { const error=new Error('simulated disk full'); error.code='ENOSPC'; throw error; } return original(file, ...args); }; syncBuiltinESMExports();`);
-    installation = await startInstallation(dataDir, { NODE_OPTIONS: `--import=${preload}` });
+    installation = await startInstallation(dataDir, { FOOD_SYSTEM_TEST_STORAGE_FULL: "1" });
     const creation = await installation.call(`${root}/backups`, { method: "POST", status: 507 });
     assert.equal(creation.error, "Insufficient storage for backup");
     const restore = await installation.call(`${root}/backups/restore`, { method: "POST", status: 507, body: { name: backup.name } });
@@ -164,7 +161,6 @@ test("storage failure during replacement recovers or remains in maintenance", { 
   for (const failCount of [1, 2]) {
     const directory = await mkdtemp(path.join(tmpdir(), "food-replace-full-"));
     const dataDir = path.join(directory, "data");
-    const preload = path.join(directory, "fail-replacement.mjs");
     let installation;
     try {
       installation = await startInstallation(dataDir);
@@ -175,8 +171,7 @@ test("storage failure during replacement recovers or remains in maintenance", { 
       await installation.call(root, { method: "PATCH", body: { name: "Current data" } });
       await installation.stop();
       installation = null;
-      await writeFile(preload, `import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module'; const original=fs.promises.rename; let remaining=${failCount}; fs.promises.rename=async (from,to) => { if (remaining > 0 && /\\/\\.(restore|recovery)-[^/]+\\.sqlite$/.test(String(from)) && String(to).endsWith('/food-system.sqlite')) { remaining--; const error=new Error('simulated disk full during replacement'); error.code='ENOSPC'; throw error; } return original(from,to); }; syncBuiltinESMExports();`);
-      installation = await startInstallation(dataDir, { NODE_OPTIONS: `--import=${preload}` });
+      installation = await startInstallation(dataDir, { FOOD_SYSTEM_TEST_REPLACE_FAILURE: String(failCount) });
       const result = await installation.call(`${root}/backups/restore`, { method: "POST", status: 500, body: { name: saved.name } });
       if (failCount === 1) {
         assert.equal(result.error, "Restore failed due to insufficient storage; the original database was recovered");

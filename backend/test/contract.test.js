@@ -402,7 +402,7 @@ test("Tauri does not bundle an unused shell plugin", async () => {
   assert.doesNotMatch(manifest, /tauri-plugin-shell/);
   assert.doesNotMatch(lockfile, /tauri-plugin-shell/);
   assert.doesNotMatch(bootstrap, /tauri_plugin_shell/);
-  assert.match(bootstrap, /generate_handler!\[app_info, local_access_token, public_menu_base_url, open_external_url\]/);
+  assert.match(bootstrap, /generate_handler!\[app_info, local_access_token, public_menu_base_url, open_external_url, install_update\]/);
 });
 
 test("obsolete MariaDB setup code and package dependencies are removed", async () => {
@@ -510,6 +510,8 @@ test("Tauri resources preserve the paths used by the packaged launcher", async (
     "../backend/package.json": "backend/package.json",
     "../desktop/launcher.mjs": "desktop/launcher.mjs",
     "../desktop/cleanup-backups.mjs": "desktop/cleanup-backups.mjs",
+    "../desktop/download-update.mjs": "desktop/download-update.mjs",
+    "../desktop/install-update.mjs": "desktop/install-update.mjs",
     "../desktop/runtime/": "desktop/runtime/",
     "../frontend/": "frontend/",
   });
@@ -734,8 +736,11 @@ test("order printing is available in backend and kitchen frontend", async () => 
   assert.match(app, /popup\.print\(\)/);
   assert.doesNotMatch(app, /print-jobs/);
   const worker = await read("src/print-worker.js");
+  const launcher = await readRoot("desktop/launcher.mjs");
   assert.match(worker, /print_jobs/);
   assert.match(worker, /if \(!claim\.affectedRows\) continue/);
+  assert.match(launcher, /src\/print-worker\.js/);
+  assert.match(launcher, /FOOD_SYSTEM_PRINT_WORKER/);
 });
 
 test("cashier frontend exposes register session controls", async () => {
@@ -782,16 +787,21 @@ test("table QR menus create restaurant tables without the removed dining-tab wor
   assert.match(orders, /INSERT INTO orders \(id, business_id, idempotency_key, idempotency_hash, restaurant_table_id, customer_id/);
 });
 
-test("fiscal workflow saves drafts and keeps unimplemented issuance disabled", async () => {
+test("fiscal workflow saves drafts and issues through a configured provider", async () => {
   const server = await read("src/server.js");
   const routes = await read("src/routes/fiscal.js");
+  const provider = await read("src/fiscal-provider.js");
+  const config = await read("src/config.js");
   const page = await readFrontend("pages/app/fiscal/index.html");
   const app = await readFrontend("pages/app/fiscal/app.js");
   const styles = await readFrontend("pages/app/fiscal/styles.css");
   const i18n = await readFrontend("shared/i18n/locales/en.js");
   assert.match(server, /register\(fiscalRoutes\)/);
   assert.match(routes, /Fiscal issuance is disabled until a certified provider integration/);
-  assert.match(routes, /configuration: \{ issuanceAvailable: false \}/);
+  assert.match(routes, /configuration: \{ issuanceAvailable: Boolean\(config\.fiscalProviderUrl\) \}/);
+  assert.match(provider, /requestPublicHttpsBody/);
+  assert.match(provider, /Missing legally required fiscal data/);
+  assert.match(config, /FISCAL_PROVIDER_URL/);
   assert.doesNotMatch(routes, /node:https|resolvePublicHttpsAddress|fiscal\/credentials/);
   assert.match(page, /Tax documents/);
   assert.doesNotMatch(page, /data-i18n="fiscalIntro"/);
@@ -799,11 +809,11 @@ test("fiscal workflow saves drafts and keeps unimplemented issuance disabled", a
   assert.match(page, /data-i18n="fiscalStatusTitle"/);
   assert.doesNotMatch(i18n, /fiscalIntro: "Drafts for reference only/);
   assert.doesNotMatch(page, /data-i18n="fiscalNewDraftTitle"/);
-  assert.match(app, /document\.status === "draft" \? "draft" : "legacy"/);
+  assert.match(app, /Object\.hasOwn\(statusLabels, document\.status\)/);
   assert.match(app, /fiscalLegacyStatus/);
-  assert.doesNotMatch(app, /authorized:|issued:|rejected:/);
-  assert.doesNotMatch(styles, /status--authorized|status--issued|status--rejected/);
-  assert.doesNotMatch(i18n, /issueDocument|providerAuthorizedDocument/);
+  assert.match(app, /data-fiscal-issue/);
+  assert.match(i18n, /fiscalAuthorized: "Authorized"/);
+  assert.match(i18n, /fiscalRejected: "Rejected"/);
   assert.match(page, /id="fiscalSearch"/);
   assert.match(page, /class="fiscal-search__icon"/);
   assert.match(app, /fiscalSearch/);
@@ -846,7 +856,7 @@ test("integration routes expose connection and event boundaries", async () => {
   assert.match(routes, /order\.received/);
   assert.match(routes, /external_order_id/);
   assert.match(routes, /Credentials must be submitted through the encrypted credentials endpoint/);
-  assert.match(routes, /only the generic webhook signing secret can be stored/);
+  assert.match(routes, /Only the webhook signing secret and a provider access token can be stored/);
   assert.match(routes, /const linkedOrderId = orderId \|\| externalOrders\[0\]\.order_id \|\| null/);
   assert.match(routes, /SELECT id, status FROM orders WHERE id = \? AND business_id = \? LIMIT 1 FOR UPDATE/);
   assert.match(routes, /if \(linkedOrderId && status\)/);
@@ -858,14 +868,18 @@ test("integration routes expose connection and event boundaries", async () => {
   assert.match(routes, /Integration event payload must be an object no larger than 256 KB/);
   assert.match(routes, /Integration settings must be an object no larger than 32 KB/);
   assert.match(routes, /Credentials exceed the 32 KB storage limit/);
-  assert.match(routes, /typeof credentials\.webhook_secret !== "string"/);
+  assert.match(routes, /credentials\.webhook_secret !== undefined && \(typeof credentials\.webhook_secret !== "string"/);
   assert.match(routes, /Webhook secrets must contain 16 to 512 characters/);
   assert.match(routes, /status: "processed", duplicate: true/);
   assert.match(routes, /connectionStatuses = new Set\(\["disconnected", "pending", "error", "disabled"\]\)/);
   assert.match(routes, /const reachable = status >= 200 && status < 300/);
   assert.match(routes, /reachable \? "reachable" : "error"/);
   assert.match(routes, /return \{ reachable, status, provider:/);
-  assert.match(routes, /Object\.keys\(credentials\)\.some\(\(key\) => key !== "webhook_secret"\)/);
+  assert.match(routes, /Object\.keys\(credentials\)\.some\(\(key\) => !allowedCredentialKeys\.includes\(key\)\)/);
+  assert.match(routes, /integrations\/:id\/send-order/);
+  assert.match(routes, /integrations\/:id\/sync-status/);
+  assert.match(routes, /sendOrderToProvider/);
+  assert.match(routes, /syncOrderStatusToProvider/);
   assert.doesNotMatch(routes, /credentials\.api_token/);
   assert.doesNotMatch(routes, /success: connected|return \{ connected,/);
   const schema = await read("sqlite/schema.sql");
@@ -1073,6 +1087,8 @@ test("desktop update downloader enforces HTTPS, hash verification and atomic sta
   assert.match(updater, /verify\(null/);
   assert.match(updater, /rename\(temporary, output\)/);
   assert.match(config, /parsedUpdateUrl\.username \|\| parsedUpdateUrl\.password/);
+  assert.match(platform, /download_available: Boolean\(config\.update\.url/);
+  assert.match(platform, /system\/update\/download/);
   assert.doesNotMatch(platform, /public_key: config\.update|signature: config\.update|sha256: config\.update/);
 });
 
@@ -1101,6 +1117,15 @@ test("loyalty point operations reject amounts outside the supported range", asyn
   const routes = await read("src/routes/customer-value.js");
   assert.match(routes, /MAX_LOYALTY_POINTS_PER_OPERATION = 1_000_000/);
   assert.equal((routes.match(/points > MAX_LOYALTY_POINTS_PER_OPERATION/g) || []).length, 2);
+});
+
+test("stock counts support a complete physical scope including unusable lots", async () => {
+  const routes = await read("src/routes/inventory.js");
+  const migration = await read("database/migrations/020_stock_count_scope.sql");
+  assert.match(routes, /\["usable", "physical"\]\.includes\(scope\)/);
+  assert.match(routes, /const physicalScope = scope === "physical"/);
+  assert.match(routes, /count\.scope === "physical"/);
+  assert.match(migration, /scope TEXT NOT NULL DEFAULT 'usable'/);
 });
 
 test("inventory batch operations cap work and stay within database decimal ranges", async () => {
@@ -1175,18 +1200,23 @@ test("outbound HTTPS probes cap response bytes and total duration", async () => 
   assert.match(outbound, /setTimeout\(\(\) => request\.destroy\(new Error\("Outbound HTTPS request exceeded 10 seconds"\)\), 10_000\)/);
 });
 
-test("fiscal drafts are bounded and no provider credentials or issue request are exposed", async () => {
+test("fiscal drafts are bounded and issuance uses the SSRF-safe provider helper", async () => {
   const fiscal = await read("src/routes/fiscal.js");
+  const provider = await read("src/fiscal-provider.js");
   assert.match(fiscal, /MAX_FISCAL_PAYLOAD_BYTES = 256 \* 1024/);
   assert.match(fiscal, /Fiscal document payload must be an object no larger than 256 KB/);
   assert.match(fiscal, /Fiscal issuance is disabled/);
+  assert.match(fiscal, /issueFiscalDocument/);
+  assert.match(provider, /requestPublicHttpsBody/);
+  assert.match(provider, /MAX_FISCAL_RESPONSE_BYTES = 256 \* 1024/);
   assert.doesNotMatch(fiscal, /node:https|resolvePublicHttpsAddress|fiscal\/credentials/);
   assert.match(fiscal, /app\.get\("\/api\/v1\/businesses\/:businessId\/fiscal\/documents", async \(request, reply\) => \{\s+if \(!\(await requireRole\(request, reply\)\)\) return/);
 });
 
 test("orders page binds delegated click actions without invoking the event listener", async () => {
   const orders = await readFrontend("pages/app/orders/app.js");
-  assert.match(orders, /document\.addEventListener\("click", async \(event\) => \{[\s\S]*?actionButton\.disabled = false;\s*\}\n\}\);/);
+  assert.match(orders, /document\.addEventListener\("click", async \(event\) => \{[\s\S]*?const actionButton = event\.target\.closest\("\[data-order-action\]\[data-order-id\]"\)/);
+  assert.match(orders, /\} finally \{\s+actionButton\.disabled = false;\s+\}\s+\}\);/);
   assert.doesNotMatch(orders, /actionButton\.disabled = false;\s*\}\n\}\)\(\);/);
 });
 

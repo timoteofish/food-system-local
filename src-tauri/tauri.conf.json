@@ -45,6 +45,8 @@
       "../backend/package.json": "backend/package.json",
       "../desktop/launcher.mjs": "desktop/launcher.mjs",
       "../desktop/cleanup-backups.mjs": "desktop/cleanup-backups.mjs",
+      "../desktop/download-update.mjs": "desktop/download-update.mjs",
+      "../desktop/install-update.mjs": "desktop/install-update.mjs",
       "../desktop/runtime/": "desktop/runtime/",
       "../frontend/": "frontend/"
     },

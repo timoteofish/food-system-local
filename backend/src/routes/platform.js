@@ -16,8 +16,27 @@ export default async function platformRoutes(app) {
       current_version: currentVersion,
       available_version: availableVersion,
       update_available: availableVersion !== currentVersion,
+      download_available: Boolean(config.update.url && config.update.sha256 && config.update.signature && config.update.publicKey),
       download_url: config.update.url,
       notes: config.update.notes,
+    };
+  });
+
+  app.post("/api/v1/businesses/:businessId/system/update/download", async (request, reply) => {
+    const user = await requireRole(request, reply);
+    if (!user) return;
+    if (!user.local && user.role !== "owner") return reply.forbidden("Only the local administrator or an owner can download updates");
+    if (!config.update.url || !config.update.sha256 || !config.update.signature || !config.update.publicKey) {
+      return reply.code(503).send({ error: "Update package metadata is not configured" });
+    }
+    await audit(request, user, "system.update_download_authorized", "system", config.update.version, { version: config.update.version });
+    const { url, sha256, signature, publicKey, version } = config.update;
+    return {
+      url,
+      sha256,
+      signature,
+      public_key: publicKey,
+      version,
     };
   });
   app.get("/api/v1/businesses/:businessId/public", async (request, reply) => {

@@ -105,6 +105,49 @@ fn public_menu_base_url() -> String {
 }
 
 #[tauri::command]
+fn install_update(
+    url: String,
+    sha256: String,
+    signature: String,
+    public_key: String,
+    version: String,
+    app: tauri::AppHandle,
+) -> Result<String, String> {
+    if !url.starts_with("https://") {
+        return Err("Update URL must use HTTPS".into());
+    }
+    if sha256.len() != 64 || !sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("Update hash is invalid".into());
+    }
+    let resource_dir = app.path().resource_dir().map_err(|error| error.to_string())?;
+    let data_dir = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    fs::create_dir_all(&data_dir).map_err(|error| error.to_string())?;
+    #[cfg(target_os = "windows")]
+    let bundled_node = resource_dir.join("desktop").join("runtime").join("node.exe");
+    #[cfg(not(target_os = "windows"))]
+    let bundled_node = resource_dir.join("desktop").join("runtime").join("node");
+    if !bundled_node.is_file() {
+        return Err("The bundled Node.js runtime was not found. Repair the installation.".into());
+    }
+    let installer = resource_dir.join("desktop").join("install-update.mjs");
+    let output = Command::new(bundled_node)
+        .arg(installer)
+        .arg(&url)
+        .arg(&sha256)
+        .arg(&signature)
+        .arg(&public_key)
+        .arg(&version)
+        .arg(&data_dir)
+        .current_dir(&resource_dir)
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+#[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     if !url.starts_with("https://") {
         return Err("Only HTTPS URLs can be opened".into());
@@ -121,7 +164,7 @@ fn open_external_url(url: String) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![app_info, local_access_token, public_menu_base_url, open_external_url])
+        .invoke_handler(tauri::generate_handler![app_info, local_access_token, public_menu_base_url, open_external_url, install_update])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
                 window.app_handle().exit(0);

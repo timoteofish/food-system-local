@@ -22,6 +22,7 @@ import {
   updateProduct as apiUpdateProduct,
   disableTeamMember,
   checkForUpdates,
+  apiRequest,
 } from "../api/client.js";
 import { legacyOrderNoteLabels, legacyPaymentMethodEntries } from "../compatibility/legacy-portuguese-data.js";
 import { PAYMENT_METHODS } from "../domain/payment-methods.js";
@@ -489,4 +490,10 @@ export const checkForSystemUpdates = async () => {
   if (!isUsingApi()) throw new Error("API unavailable Could not check for updates");
   const businessId = requireBusinessId();
   return checkForUpdates(businessId);
+};
+
+export const authorizeUpdateDownload = async () => {
+  await checkApiAvailability();
+  if (!isUsingApi()) throw new Error("API unavailable Could not download updates");
+  return apiRequest(`/businesses/${requireBusinessId()}/system/update/download`, { method: "POST" });
 };
