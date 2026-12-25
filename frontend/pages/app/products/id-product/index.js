@@ -68,7 +68,7 @@ export const initProductDetailsPanel = ({ onToggleStatus } = {}) => {
         <dl class="id-product-panel__data">
           <div><dt>${translate("Code")}</dt><dd>${escapeHtml(product.id || "-")}</dd></div>
           <div><dt>${translate("Category")}</dt><dd>${escapeHtml(product.category || translate("Not specified"))}</dd></div>
-          <div><dt>${translate("Status")}</dt><dd><span class="id-product-panel__status ${product.active ? "is-active" : "is-inactive"}">${translate(product.active ? "Active" : "Inactive")}</span></dd></div>
+          <div><dt>${translate("Status")}</dt><dd><span class="id-product-panel__status ${product.active ? "is-active" : "is-inactive"}">${translate(product.active ? "productStatusActive" : "productStatusInactive")}</span></dd></div>
         </dl>
       </div>
       <footer class="id-product-panel__actions">

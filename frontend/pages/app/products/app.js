@@ -37,7 +37,6 @@ const productCategoryButton = document.getElementById("productCategoryButton");
 const categoryDropdown = document.getElementById("categoryDropdown");
 const categoryList = document.getElementById("categoryList");
 const productFeedback = document.getElementById("productFeedback");
-const productCount = document.getElementById("productCount");
 const productsRetry = document.getElementById("productsRetry");
 const productsPageLoading = document.getElementById("productsPageLoading");
 const productsErrorModal = document.getElementById("productsErrorModal");
@@ -205,23 +204,9 @@ const render = () => {
       )
     : products;
 
-  if (productCount) {
-    const total = products.length;
-    productCount.hidden = productsLoadFailed || !productsLoaded;
-    if (productsLoadFailed || !productsLoaded) {
-      productCount.textContent = "";
-    } else if (query) {
-      productCount.textContent = translate("$1 of $2 products found")
-        .replace("$1", String(visible.length))
-        .replace("$2", String(total));
-    } else {
-      productCount.textContent = `${total} ${translate(total === 1 ? "productCountSingle" : "productCountPlural")}`;
-    }
-  }
-
   const productRows = visible.map((item) => {
     const productName = escapeHtml(item.name || translate("Unnamed product"));
-    const statusLabel = translate(item.active ? "Active" : "Inactive");
+    const statusLabel = translate(item.active ? "productStatusActive" : "productStatusInactive");
     const statusAction = escapeHtml(translate(item.active ? "Deactivate product" : "Activate product"));
     return `
       <tr data-id="${escapeHtml(item.id)}">
@@ -235,7 +220,7 @@ const render = () => {
             class="status-btn ${item.active ? "status-btn--active" : "status-btn--inactive"}"
             type="button"
             data-id="${escapeHtml(item.id)}"
-            aria-pressed="${item.active}"
+            aria-pressed="${Boolean(item.active)}"
             aria-label="${statusAction}: ${productName}"
           >${statusLabel}</button>
         </td>
@@ -275,7 +260,7 @@ const productDetailsPanel = initProductDetailsPanel({
   onToggleStatus: async (id) => {
     try {
       const updated = await updateProductStatus(id);
-      clearProductFeedback();
+      showProductFeedback(translate(updated.active ? "productActivated" : "productDeactivated"), "success");
       render();
       return updated;
     } catch {
@@ -290,9 +275,10 @@ list.addEventListener("click", async (event) => {
   if (!button) return;
   button.disabled = true;
   try {
-    await updateProductStatus(button.dataset.id);
-    clearProductFeedback();
+    const updated = await updateProductStatus(button.dataset.id);
+    showProductFeedback(translate(updated.active ? "productActivated" : "productDeactivated"), "success");
     render();
+    if (updated) productDetailsPanel.refresh(updated);
   } catch {
     button.disabled = false;
     showProductFeedback(translate("Could not update the status Try again"));

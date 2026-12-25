@@ -107,6 +107,24 @@ test("product detail panel validates image URL schemes before rendering", async 
   assert.doesNotMatch(utils, /\["http:", "https:", "data:"\]/);
 });
 
+test("products show a database-linked active/inactive toggle without a header count", async () => {
+  const page = await readFrontend("pages/app/products/index.html");
+  const app = await readFrontend("pages/app/products/app.js");
+  const panel = await readFrontend("pages/app/products/id-product/index.js");
+  const auth = await readFrontend("shared/auth/auth.js");
+  const pt = await readFrontend("shared/i18n/locales/pt.js");
+  const en = await readFrontend("shared/i18n/locales/en.js");
+  assert.doesNotMatch(page, /id="productCount"/);
+  assert.doesNotMatch(app, /productCount/);
+  assert.match(app, /aria-pressed="\$\{Boolean\(item\.active\)\}"/);
+  assert.match(app, /translate\(item\.active \? "productStatusActive" : "productStatusInactive"\)/);
+  assert.match(app, /showProductFeedback\(translate\(updated\.active \? "productActivated" : "productDeactivated"\), "success"\)/);
+  assert.match(panel, /translate\(product\.active \? "productStatusActive" : "productStatusInactive"\)/);
+  assert.match(auth, /apiUpdateProduct\(businessId, product\.id, \{ active: !product\.active \}\)/);
+  assert.match(pt, /productStatusActive: "Ativo"/);
+  assert.match(en, /productStatusActive: "Active"/);
+});
+
 test("product and profile image inputs cap file size, formats and decoded dimensions", async () => {
   const productImage = await readFrontend("pages/app/products/image-user/index.js");
   const profile = await readFrontend("shared/ui/ui.js");

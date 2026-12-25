@@ -31,9 +31,8 @@
 .product-form-panel__heading h2,.products-list-heading h2{margin:0;font-size:1.05rem;letter-spacing:-.02em}
 .product-form-panel__heading p,.products-list-heading p{margin:4px 0 0;color:var(--muted);font-size:.82rem;line-height:1.45}
 .field__label{color:var(--text);font-size:.88rem;font-weight:700}
-.products-count{flex-shrink:0;padding:7px 11px;border:1px solid var(--accent-soft);border-radius:999px;background:var(--surface-soft);color:var(--accent-text, var(--accent-dark));font-size:.78rem;font-weight:750;font-variant-numeric:tabular-nums}
 .products-feedback{margin:0 0 14px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--danger) 22%,var(--surface));border-radius:var(--radius-control);background:color-mix(in srgb,var(--danger) 5%,var(--surface));color:var(--danger-text, var(--danger));font-size:.86rem;line-height:1.45}
-.products-feedback[data-state="success"]{border-color:var(--accent-soft);background:var(--surface-soft);color:var(--accent-text, var(--accent-dark))}
+.products-feedback[data-state="success"]{border-color:color-mix(in srgb,#16803a 28%,var(--surface));background:color-mix(in srgb,#16803a 6%,var(--surface));color:var(--success-text, #16803a)}
 .products-feedback[hidden]{display:none}
 .products-optional{color:var(--muted);font-size:.76rem;font-weight:500}
 .image-preview{position:relative}
@@ -443,7 +442,6 @@ td span{color:var(--muted);font-size:.88rem}
 
 @media(max-width:767px){
   .products-title{align-items:center;flex-direction:row}
-  .products-count{align-self:flex-start}
 }
 
 /* Final page layer: keep product controls consistent after shared polish styles. */
@@ -460,7 +458,6 @@ td span{color:var(--muted);font-size:.88rem}
   box-shadow: 0 8px 24px -22px rgba(30, 14, 17, .3);
 }
 
-.products-count { background: var(--accent-soft); }
 
 .product-form-panel__heading p,
 .products-list-heading p { max-width: 62ch; }
