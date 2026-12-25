@@ -547,13 +547,14 @@ const renderLots = () => {
 
 const renderStockCounts = () => {
   const target = document.getElementById("stockCountRows");
-  if (!stockCounts.length) { target.innerHTML = `<tr><td colspan="5" class="inventory-empty">${translate("inventoryNoStockCounts")}</td></tr>`; return; }
+  if (!stockCounts.length) { target.innerHTML = `<tr><td colspan="6" class="inventory-empty">${translate("inventoryNoStockCounts")}</td></tr>`; return; }
   const labels = { draft: translate("inventoryCountDraft"), submitted: translate("inventoryCountSubmittedStatus"), approved: translate("inventoryCountApprovedStatus"), rejected: translate("inventoryCountRejected") };
+  const scopeLabels = { usable: translate("inventoryCountScopeUsable"), physical: translate("inventoryCountScopePhysical") };
   target.innerHTML = stockCounts.map((count) => {
     const action = count.status === "submitted" ? `<button class="btn btn--secondary" type="button" data-stock-count-action="approved" data-stock-count-id="${escapeHtml(count.id)}">${translate("inventoryApproveCount")}</button>`
       : count.status === "draft" ? `<button class="btn btn--secondary" type="button" data-stock-count-action="resume" data-stock-count-id="${escapeHtml(count.id)}">${translate("inventoryResumeCount")}</button> <button class="btn btn--secondary" type="button" data-stock-count-action="delete" data-stock-count-id="${escapeHtml(count.id)}">${translate("inventoryDiscardDraft")}</button>` : "—";
     const date = parseApiTimestamp(count.started_at);
-    return `<tr><td>${escapeHtml(count.location_name)}</td><td>${escapeHtml(labels[count.status] || count.status)}</td><td>${escapeHtml(Number.isNaN(date.getTime()) ? "—" : date.toLocaleString(getLocale()))}</td><td>${formatNumber(count.item_count)}</td><td>${action}</td></tr>`;
+    return `<tr><td>${escapeHtml(count.location_name)}</td><td>${escapeHtml(scopeLabels[count.scope] || count.scope || scopeLabels.usable)}</td><td>${escapeHtml(labels[count.status] || count.status)}</td><td>${escapeHtml(Number.isNaN(date.getTime()) ? "—" : date.toLocaleString(getLocale()))}</td><td>${formatNumber(count.item_count)}</td><td>${action}</td></tr>`;
   }).join("");
 };
 
@@ -1040,8 +1041,9 @@ document.getElementById("productionRows").addEventListener("click", async (event
 const enterStockCount = async (countId) => {
   const snapshot = await apiRequest(`/businesses/${businessId}/inventory/stock-counts/${encodeURIComponent(countId)}`);
   const countedItems = [];
+  const physicalScope = snapshot.stock_count.scope === "physical";
   for (const item of snapshot.stock_count.items) {
-    const promptText = translate("inventoryCountExpectedPrompt").replace("$1", item.name).replace("$2", formatNumber(item.expected_quantity)).replace("$3", formatInventoryUnit(item.unit));
+    const promptText = translate(physicalScope ? "inventoryCountExpectedPromptPhysical" : "inventoryCountExpectedPrompt").replace("$1", item.name).replace("$2", formatNumber(item.expected_quantity)).replace("$3", formatInventoryUnit(item.unit));
     const value = window.prompt(promptText, String(item.counted_quantity ?? item.expected_quantity));
     if (value === null) return false;
     const quantity = parseInventoryQuantity(value);
@@ -1067,7 +1069,7 @@ document.getElementById("stockCountForm").addEventListener("submit", async (even
   button.disabled = true;
   clearMessage(document.getElementById("stockCountMessage"));
   try {
-    const created = await apiRequest(`/businesses/${businessId}/inventory/stock-counts`, { method: "POST", body: { location_id: document.getElementById("stockCountLocation").value } });
+    const created = await apiRequest(`/businesses/${businessId}/inventory/stock-counts`, { method: "POST", body: { location_id: document.getElementById("stockCountLocation").value, scope: document.getElementById("stockCountScope").value } });
     const countId = created.stock_count.id;
     const submitted = await enterStockCount(countId);
     if (!submitted) {

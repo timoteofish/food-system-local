@@ -173,11 +173,12 @@
             <div class="inventory-panel__heading"><h2 data-i18n="inventoryPhysicalCount">Physical stock count</h2><button class="inventory-panel__toggle" type="button" data-inventory-panel-toggle aria-expanded="false" aria-label="Collapse panel"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6" /></svg></button></div>
             <form class="inventory-form" id="stockCountForm">
               <label for="stockCountLocation"><span>Location</span><select id="stockCountLocation" required disabled></select></label>
+              <label for="stockCountScope"><span data-i18n="inventoryCountScope">Scope</span><select id="stockCountScope" required><option value="usable" data-i18n="inventoryCountScopeUsable">Available lots</option><option value="physical" data-i18n="inventoryCountScopePhysical">Physical (all lots)</option></select></label>
               <button class="btn btn--primary" id="stockCountSubmit" type="submit" data-i18n="inventoryStartCount" disabled>Start and enter count</button>
               <button class="btn btn--secondary" id="stockCountApprove" type="button" data-i18n="inventoryApproveCount" disabled>Approve submitted count</button>
             </form>
             <p id="stockCountMessage" class="inventory-feedback" role="status" aria-live="polite" hidden></p>
-            <div class="inventory-table-wrap"><table class="inventory-table"><thead><tr><th data-i18n="inventoryFromLocation">Location</th><th data-i18n="status">Status</th><th data-i18n="Date">Started</th><th data-i18n="items">Items</th><th data-i18n="actions">Actions</th></tr></thead><tbody id="stockCountRows"><tr><td colspan="5" class="inventory-empty">Loading stock counts</td></tr></tbody></table></div>
+            <div class="inventory-table-wrap"><table class="inventory-table"><thead><tr><th data-i18n="inventoryFromLocation">Location</th><th data-i18n="inventoryCountScopeColumn">Scope</th><th data-i18n="status">Status</th><th data-i18n="Date">Started</th><th data-i18n="items">Items</th><th data-i18n="actions">Actions</th></tr></thead><tbody id="stockCountRows"><tr><td colspan="6" class="inventory-empty">Loading stock counts</td></tr></tbody></table></div>
           </article>
           <article class="panel inventory-panel inventory-lot-panel" data-inventory-panel>
             <div class="inventory-panel__heading"><h2 data-i18n="inventoryLotTraceability">Lot validity and recall</h2><button class="inventory-panel__toggle" type="button" data-inventory-panel-toggle aria-expanded="false" aria-label="Collapse panel"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6" /></svg></button></div>

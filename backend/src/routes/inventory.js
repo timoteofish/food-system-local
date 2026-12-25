@@ -401,7 +401,7 @@ export default async function inventoryRoutes(app) {
       await connection.query("INSERT INTO stock_counts (id, business_id, location_id, scope, created_by) VALUES (?, ?, ?, ?, ?)", [countId, request.params.businessId, locationId, scope, request.user?.local ? null : request.user?.id || null]);
       for (const item of items) await connection.query("INSERT INTO stock_count_items (id, business_id, stock_count_id, inventory_item_id, expected_quantity) VALUES (?, ?, ?, ?, ?)", [randomUUID(), request.params.businessId, countId, item.id, item.quantity]);
       await connection.commit();
-      return reply.code(201).send({ stock_count: { id: countId, location_id: locationId, status: "draft", items: items.length } });
+      return reply.code(201).send({ stock_count: { id: countId, location_id: locationId, scope, status: "draft", items: items.length } });
     } catch (error) { await connection.rollback(); throw error; } finally { connection.release(); }
   });
 
@@ -415,7 +415,7 @@ export default async function inventoryRoutes(app) {
 
   app.get("/api/v1/businesses/:businessId/inventory/stock-counts", async (request, reply) => {
     if (!(await requireBusinessAccess(request, reply))) return;
-    const [counts] = await pool.query("SELECT sc.id, sc.location_id, loc.name AS location_name, sc.status, sc.created_by, sc.approved_by, sc.started_at, sc.submitted_at, sc.approved_at, COUNT(ci.id) AS item_count FROM stock_counts sc JOIN inventory_locations loc ON loc.id = sc.location_id LEFT JOIN stock_count_items ci ON ci.stock_count_id = sc.id WHERE sc.business_id = ? GROUP BY sc.id ORDER BY sc.started_at DESC LIMIT 50", [request.params.businessId]);
+    const [counts] = await pool.query("SELECT sc.id, sc.location_id, loc.name AS location_name, sc.scope, sc.status, sc.created_by, sc.approved_by, sc.started_at, sc.submitted_at, sc.approved_at, COUNT(ci.id) AS item_count FROM stock_counts sc JOIN inventory_locations loc ON loc.id = sc.location_id LEFT JOIN stock_count_items ci ON ci.stock_count_id = sc.id WHERE sc.business_id = ? GROUP BY sc.id ORDER BY sc.started_at DESC LIMIT 50", [request.params.businessId]);
     return { stock_counts: counts };
   });
 

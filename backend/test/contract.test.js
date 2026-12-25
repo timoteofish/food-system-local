@@ -1121,11 +1121,25 @@ test("loyalty point operations reject amounts outside the supported range", asyn
 
 test("stock counts support a complete physical scope including unusable lots", async () => {
   const routes = await read("src/routes/inventory.js");
-  const migration = await read("database/migrations/020_stock_count_scope.sql");
+  const migration = await read("sqlite/migrations/020_stock_count_scope.sql");
+  const inventoryApp = await readFrontend("pages/app/inventory/workspace/app.js");
+  const inventoryPage = await readFrontend("pages/app/inventory/workspace/index.html");
+  const pt = await readFrontend("shared/i18n/locales/pt.js");
+  const en = await readFrontend("shared/i18n/locales/en.js");
   assert.match(routes, /\["usable", "physical"\]\.includes\(scope\)/);
   assert.match(routes, /const physicalScope = scope === "physical"/);
   assert.match(routes, /count\.scope === "physical"/);
   assert.match(migration, /scope TEXT NOT NULL DEFAULT 'usable'/);
+  assert.match(inventoryPage, /id="stockCountScope"/);
+  assert.match(inventoryApp, /scope: document\.getElementById\("stockCountScope"\)\.value/);
+  assert.match(inventoryApp, /snapshot\.stock_count\.scope === "physical"/);
+  assert.match(inventoryApp, /scopeLabels = \{ usable:/);
+  assert.match(pt, /inventoryCountScopePhysical/);
+  assert.match(en, /inventoryCountScopePhysical/);
+  for (const page of ["workspace", "ingredients", "movements", "purchases", "recipes", "operations"]) {
+    assert.match(await readFrontend(`pages/app/inventory/${page}/index.html`), /id="stockCountScope"/);
+    assert.match(await readFrontend(`pages/app/inventory/${page}/app.js`), /scope: document\.getElementById\("stockCountScope"\)\.value/);
+  }
 });
 
 test("inventory batch operations cap work and stay within database decimal ranges", async () => {
