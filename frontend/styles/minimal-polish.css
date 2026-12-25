@@ -505,7 +505,7 @@ textarea:focus {
 }
 
 .backup-status[data-state="success"] {
-  color: var(--accent-text, var(--accent-dark));
+  color: var(--success-text, #16803a);
   font-weight: 650;
 }
 

@@ -3,6 +3,7 @@ backend/state/secret.key
 backend/state/*.sqlite*
 node_modules/
 state/backups/
+backend/state/backups/
 src-tauri/target/
 src-tauri/gen/schemas/linux-schema.json
 desktop/runtime/

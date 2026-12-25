@@ -44,6 +44,23 @@
 }
 
 .backup-entry__filename { color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }
+.backup-entry__details { display: grid; gap: 3px; }
+.backup-entry__badge {
+  display: inline-block;
+  width: fit-content;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--text);
+  font-size: .72rem;
+  font-weight: 600;
+}
+.backup-entry__meta { display: flex; gap: 8px; flex-wrap: wrap; color: var(--muted); font-size: .78rem; }
+.backup-restore-panel { width: min(100%, 480px); text-align: left; justify-items: start; }
+.backup-restore-panel .backup-delete-panel__icon { margin-inline: auto; }
+.backup-restore-panel p { text-align: left; }
+.backup-restore-panel .backup-delete-panel__actions { width: 100%; }
 
 .backup-entry__actions {
   display: flex;

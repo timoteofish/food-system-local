@@ -1,9 +1,9 @@
 import { mkdir, chmod, link, open, rm, stat } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { registerBackupWorker } from "./restore-coordination.js";
+import { backupDir } from "./storage-paths.js";
 import { encryptFile, hasSecretKey } from "./security.js";
 import { createBackupName, isSafeBackupName } from "./backup-files.js";
 import { isStorageFull, STORAGE_FULL_SIGNAL } from "./storage-errors.js";
@@ -29,18 +29,16 @@ process.on("uncaughtExceptionMonitor", (error) => {
   if (error?.code === "FOOD_SYSTEM_BACKUP_INVALID") console.error("FOOD_SYSTEM_BACKUP_INVALID");
 });
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../");
-const outputDir = path.resolve(process.env.FOOD_SYSTEM_BACKUP_DIR || path.join(root, "state", "backups"));
 if (!hasSecretKey()) throw new Error("FOOD_SYSTEM_SECRET_KEY must be configured before creating backups");
 const backupName = process.argv[2] || createBackupName();
 if (!isSafeBackupName(backupName)) throw new Error("Invalid backup name");
-const output = path.join(outputDir, backupName);
-const temporaryDatabase = path.join(outputDir, `.backup-${process.pid}-${randomUUID()}.sqlite`);
-const temporaryOutput = path.join(outputDir, `.encrypted-${process.pid}-${randomUUID()}.tmp`);
+const output = path.join(backupDir, backupName);
+const temporaryDatabase = path.join(backupDir, `.backup-${process.pid}-${randomUUID()}.sqlite`);
+const temporaryOutput = path.join(backupDir, `.encrypted-${process.pid}-${randomUUID()}.tmp`);
 if (process.env.FOOD_SYSTEM_INTERNAL_RESTORE_BACKUP !== "true") await registerBackupWorker();
 const { assertCompatibleSchema, createDatabaseBackup, closeDatabase } = await import("./db.js");
-await mkdir(outputDir, { recursive: true, mode: 0o700 });
-await chmod(outputDir, 0o700).catch(() => {});
+await mkdir(backupDir, { recursive: true, mode: 0o700 });
+await chmod(backupDir, 0o700).catch(() => {});
 let temporaryDatabaseCreated = false;
 let temporaryOutputCreated = false;
 let backupPublished = false;

@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { chmod, link, lstat, mkdir, open, readFile, readdir, rm } from "node:fs/promises";
 import path from "node:path";
+import { backupDir as defaultBackupDir, dataDir as defaultDataDir } from "./storage-paths.js";
 
 const readExistingKey = async (secretKeyPath) => {
   const info = await lstat(secretKeyPath);
@@ -56,7 +57,7 @@ export const loadOrCreateLocalSecret = async ({ dataDir, backupDir }) => {
   return key;
 };
 
-export const ensureLocalSecretKey = async ({ backendRoot, projectRoot = path.resolve(backendRoot, "..") }) => {
+export const ensureLocalSecretKey = async ({ backendRoot, projectRoot = path.resolve(backendRoot, "..") } = {}) => {
   if (process.env.FOOD_SYSTEM_SECRET_KEY) {
     if (process.env.FOOD_SYSTEM_SECRET_KEY.length < 32) throw new Error("FOOD_SYSTEM_SECRET_KEY must contain at least 32 characters.");
     return process.env.FOOD_SYSTEM_SECRET_KEY;
@@ -65,8 +66,8 @@ export const ensureLocalSecretKey = async ({ backendRoot, projectRoot = path.res
     throw new Error("FOOD_SYSTEM_SECRET_KEY must be configured in production.");
   }
   const key = await loadOrCreateLocalSecret({
-    dataDir: process.env.FOOD_SYSTEM_DATA_DIR || path.join(backendRoot, "state"),
-    backupDir: process.env.FOOD_SYSTEM_BACKUP_DIR || path.join(projectRoot, "state", "backups"),
+    dataDir: defaultDataDir,
+    backupDir: defaultBackupDir,
   });
   process.env.FOOD_SYSTEM_SECRET_KEY = key;
   return key;

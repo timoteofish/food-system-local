@@ -128,6 +128,24 @@
       </section>
     </div>
 
+    <div class="backup-delete-modal" id="backupRestoreModal" hidden>
+      <button class="backup-delete-modal__backdrop" type="button" data-close-restore-modal aria-label="Fechar"></button>
+      <section class="backup-delete-panel backup-restore-panel" role="dialog" aria-modal="true" aria-labelledby="backupRestoreTitle" aria-describedby="backupRestoreDescription">
+        <div class="backup-delete-panel__icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5M12 7v5l3 2" /></svg></div>
+        <h2 id="backupRestoreTitle" data-i18n="backupRestoreTitle">Restaurar backup</h2>
+        <p id="backupRestoreDescription">
+          <strong id="backupRestoreName"></strong><br>
+          <span id="backupRestoreMeta"></span><br>
+          <span data-i18n="backupRestoreConfirmDetails">O banco atual será substituído pelos dados deste backup. Um backup de segurança do estado atual será criado automaticamente antes da restauração, e o backup selecionado será mantido sem alterações.</span>
+          <br><span data-i18n="backupStopExternalWorkers"></span>
+        </p>
+        <footer class="backup-delete-panel__actions">
+          <button class="btn btn--secondary" id="cancelRestoreBackup" type="button" data-close-restore-modal data-i18n="backupDeleteNo">Não</button>
+          <button class="btn btn--primary" id="confirmRestoreBackup" type="button" data-i18n="Restore">Restaurar</button>
+        </footer>
+      </section>
+    </div>
+
     <div class="backup-result-modal" id="backupResultModal" hidden>
       <button class="backup-result-modal__backdrop" type="button" data-close-result-modal aria-label="Fechar"></button>
       <section class="backup-result-panel" role="dialog" aria-modal="true" aria-labelledby="backupResultTitle">

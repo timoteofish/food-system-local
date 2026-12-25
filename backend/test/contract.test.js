@@ -665,6 +665,32 @@ test("backup download exposes an authenticated route and a frontend action", asy
   assert.match(app, /openResultModal\(false/);
 });
 
+test("backup paths follow the active database location and restore clearly labels its safety copy", async () => {
+  const paths = await read("src/storage-paths.js");
+  const routes = await read("src/routes/backups.js");
+  const backupScript = await read("src/backup.js");
+  const localSecret = await read("src/local-secret.js");
+  const page = await readFrontend("pages/app/backups/index.html");
+  const app = await readFrontend("pages/app/backups/app.js");
+  const pt = await readFrontend("shared/i18n/locales/pt.js");
+  const en = await readFrontend("shared/i18n/locales/en.js");
+  assert.match(paths, /backupDir = path\.resolve\(process\.env\.FOOD_SYSTEM_BACKUP_DIR \|\| path\.join\(dataDir, "backups"\)\)/);
+  assert.match(paths, /recoveryMarkerPath = path\.join\(dataDir, "restore-recovery-required"\)/);
+  assert.match(routes, /recoveryMarkerPath as recoveryMarker/);
+  assert.match(routes, /kind: metadata\.kind === "safety" \? "safety" : "manual"/);
+  assert.match(routes, /display_name: "Backup de segurança antes da restauração", kind: "safety"/);
+  assert.match(backupScript, /import \{ backupDir \} from ".\/storage-paths\.js"/);
+  assert.match(localSecret, /dataDir as defaultDataDir/);
+  assert.match(page, /id="backupRestoreModal"/);
+  assert.match(page, /id="confirmRestoreBackup"/);
+  assert.doesNotMatch(app, /window\.confirm/);
+  assert.match(app, /openRestoreModal\(button\.dataset\.restore, button\)/);
+  assert.match(app, /await loadBackups\(\{ preserveStatus: true \}\)/);
+  assert.match(app, /backup\.kind === "safety"/);
+  assert.match(pt, /backupSafetyLabel/);
+  assert.match(en, /backupSafetyLabel/);
+});
+
 test("concurrent backups use unique names and publish only completed encrypted files", async () => {
   const backup = await read("src/backup.js");
   const names = await read("src/backup-files.js");

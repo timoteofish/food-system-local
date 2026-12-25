@@ -43,7 +43,7 @@ const localAccessToken = nodeEnvironment === "development"
   ? ""
   : process.env.FOOD_SYSTEM_LOCAL_ACCESS_TOKEN || randomBytes(32).toString("base64url");
 const backupDir = join(dataDir, "backups");
-const recoveryMarker = resolve(backupDir, "..", "restore-recovery-required");
+const recoveryMarker = resolve(dataDir, "restore-recovery-required");
 if (existsSync(recoveryMarker)) {
   throw new Error("A database restore was interrupted or could not be recovered. Food System startup is blocked until the database and safety backup are checked by an administrator.");
 }

@@ -81,16 +81,32 @@ if (!databaseExisted) {
 await validateDatabaseFile(databasePath);
 let db;
 let databaseOpen = false;
+const sleepSync = (ms) => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+};
+const enableWalJournal = () => {
+  // Switching journal mode requires a brief exclusive lock and can return
+  // SQLITE_BUSY immediately even with busy_timeout while another process is
+  // running its initial migrations. Retry until the lock clears.
+  const deadline = Date.now() + 5000;
+  while (true) {
+    try { db.exec("PRAGMA journal_mode = WAL;"); return; }
+    catch (error) {
+      if (!/SQLITE_BUSY|database is locked/i.test(error.message) || Date.now() >= deadline) throw error;
+      sleepSync(25);
+    }
+  }
+};
 const openDatabase = () => {
   db = new DatabaseSync(databasePath, { enableForeignKeyConstraints: true, enableDoubleQuotedStringLiterals: false, timeout: 5000 });
-  db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA trusted_schema = OFF;");
+  db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA trusted_schema = OFF; PRAGMA synchronous = FULL;");
   let baseline;
   try { baseline = assertCompatibleSchema(db); }
   catch (error) {
     db.close();
     throw error;
   }
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
+  enableWalJournal();
   if (baseline !== "sqlite_initial_schema") {
     db.exec("BEGIN IMMEDIATE");
     try {

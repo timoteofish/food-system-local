@@ -3,7 +3,6 @@ import { createReadStream } from "node:fs";
 import { promisify } from "node:util";
 import { mkdir, chmod, readdir, readFile, lstat, stat, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { requireRole } from "./auth.js";
@@ -13,13 +12,10 @@ import { beginRestore, endRestore, isRestoreInProgress } from "../maintenance.js
 import { assertCompatibleSchema, replaceDatabase } from "../db.js";
 import { createBackupName, isSafeBackupName, isSafeDisplayName, metadataName, normalizeDisplayName } from "../backup-files.js";
 import { acquireRestoreGuard } from "../restore-coordination.js";
+import { backupDir, backendRoot, recoveryMarkerPath as recoveryMarker } from "../storage-paths.js";
 import { isInvalidBackup, isStorageFull } from "../storage-errors.js";
 
 const execFileAsync = promisify(execFile);
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-const backendRoot = path.join(root, "backend");
-const backupDir = path.resolve(process.env.FOOD_SYSTEM_BACKUP_DIR || path.join(root, "state", "backups"));
-const recoveryMarker = path.join(path.dirname(backupDir), "restore-recovery-required");
 const notifyLauncher = (type) => { if (process.connected) { try { process.send({ type }); } catch {} } };
 const requireLocalAdmin = async (request, reply) => {
   const user = await requireRole(request, reply);
@@ -54,10 +50,11 @@ export default async function backupRoutes(app) {
     const backups = await Promise.all(names.map(async (name) => {
       const info = await lstat(path.join(backupDir, name));
       if (!info.isFile()) return null;
-      const displayName = await readFile(path.join(backupDir, metadataName(name)), "utf8")
-        .then((text) => { const parsed = JSON.parse(text); return isSafeDisplayName(parsed.display_name) ? normalizeDisplayName(parsed.display_name) : ""; })
-        .catch(() => "");
-      return { name, display_name: displayName, size: info.size, created_at: info.mtime.toISOString() };
+      const metadata = await readFile(path.join(backupDir, metadataName(name)), "utf8")
+        .then((text) => JSON.parse(text))
+        .catch(() => ({}));
+      const displayName = isSafeDisplayName(metadata.display_name) ? normalizeDisplayName(metadata.display_name) : "";
+      return { name, display_name: displayName, kind: metadata.kind === "safety" ? "safety" : "manual", size: info.size, created_at: info.mtime.toISOString() };
     }));
     return { backups: backups.filter(Boolean).sort((a, b) => b.created_at.localeCompare(a.created_at)) };
   });
@@ -183,6 +180,12 @@ export default async function backupRoutes(app) {
       safetyCleanupWarning = safetyBackup.stdout.split(/\r?\n/).includes("BACKUP_CLEANUP_WARNING");
       const original = path.join(backupDir, safetyName);
       await stat(original);
+      try {
+        await writeFile(path.join(backupDir, metadataName(safetyName)), JSON.stringify({ display_name: "Backup de segurança antes da restauração", kind: "safety" }), { mode: 0o600 });
+      } catch (error) {
+        safetyCleanupWarning = true;
+        request.log.error(error, "Safety backup label could not be saved");
+      }
       try {
         await replaceDatabase(plain);
         restoreSucceeded = true;

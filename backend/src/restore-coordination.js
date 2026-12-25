@@ -1,11 +1,9 @@
 import { mkdir, open, readdir, rm, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { databasePath } from "./storage-paths.js";
 
-const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const configuredDataDir = process.env.FOOD_SYSTEM_DATA_DIR || path.join(backendRoot, "state");
-export const databasePath = path.resolve(process.env.FOOD_SYSTEM_DB_PATH || path.join(configuredDataDir, "food-system.sqlite"));
+export { databasePath };
 const restoreGuard = `${databasePath}.restore-lock`;
 const workerPrefixes = ["print", "backup", "maintenance", "api"].map((kind) => `${path.basename(databasePath)}.${kind}-worker-`);
 

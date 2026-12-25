@@ -11,6 +11,10 @@ const confirmCreateButton = document.getElementById("confirmCreateBackup");
 const deleteModal = document.getElementById("backupDeleteModal");
 const deleteModalName = document.getElementById("backupDeleteName");
 const confirmDeleteButton = document.getElementById("confirmDeleteBackup");
+const restoreModal = document.getElementById("backupRestoreModal");
+const restoreModalName = document.getElementById("backupRestoreName");
+const restoreModalMeta = document.getElementById("backupRestoreMeta");
+const confirmRestoreButton = document.getElementById("confirmRestoreBackup");
 const resultModal = document.getElementById("backupResultModal");
 const resultIcon = document.getElementById("backupResultIcon");
 const resultTitle = document.getElementById("backupResultTitle");
@@ -25,6 +29,8 @@ let backupOperationInProgress = false;
 let backupListLoadSequence = 0;
 let backupPageReady = false;
 let pendingDeleteName = "";
+let pendingRestoreName = "";
+let restoreTriggerButton = null;
 
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>\'"]/g, (character) => ({
   "&": "&amp;",
@@ -67,6 +73,7 @@ const setBackupActionsDisabled = (disabled) => {
   const locked = disabled || !backupPageReady;
   createButton.disabled = locked;
   confirmCreateButton.disabled = locked;
+  confirmRestoreButton.disabled = locked;
   backupList.querySelectorAll("[data-restore], [data-download], [data-delete]").forEach((button) => { button.disabled = locked; });
 };
 
@@ -102,7 +109,13 @@ const suggestedBackupName = () => {
   return `Backup ${stamp}`;
 };
 
-const displayNameOf = (backup) => backup.display_name || backup.name || "";
+const displayNameOf = (backup) => backup.kind === "safety" ? translate("backupSafetyLabel") : backup.display_name || backup.name || "";
+
+const formatCreatedAt = (value) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat(getLocale(), { dateStyle: "short", timeStyle: "short" }).format(date);
+};
 
 const renderBackups = (backups) => {
   allBackups = Array.isArray(backups) ? backups : [];
@@ -122,12 +135,15 @@ const renderBackups = (backups) => {
     const displayName = displayNameOf(backup);
     const size = formatBytes(backup.size);
 
+    const createdAt = formatCreatedAt(backup.created_at);
+    const meta = [size, createdAt].filter(Boolean).map((entry) => `<span>${escapeHtml(entry)}</span>`).join("");
     return `
       <article class="backup-entry">
         <div class="backup-entry__details">
           <strong>${escapeHtml(displayName)}</strong>
+          ${backup.kind === "safety" ? `<span class="backup-entry__badge">${escapeHtml(translate("backupSafetyLabel"))}</span>` : ""}
           ${displayName !== name ? `<span class="backup-entry__filename">${escapeHtml(name)}</span>` : ""}
-          ${size ? `<span>${escapeHtml(size)}</span>` : ""}
+          ${meta ? `<span class="backup-entry__meta">${meta}</span>` : ""}
         </div>
         <div class="backup-entry__actions">
           <button class="btn btn--secondary" data-download="${escapeHtml(name)}" type="button" ${backupOperationInProgress ? "disabled" : ""}>
@@ -209,12 +225,36 @@ deleteModal.addEventListener("click", (event) => {
   if (event.target.closest("[data-close-delete-modal]")) closeDeleteModal();
 });
 
-const openResultModal = (isSuccess, message) => {
+const openRestoreModal = (name, button) => {
+  const backup = allBackups.find((entry) => entry.name === name);
+  pendingRestoreName = name;
+  restoreTriggerButton = button;
+  restoreModalName.textContent = displayNameOf(backup || { name });
+  const meta = [formatBytes(backup?.size), formatCreatedAt(backup?.created_at)].filter(Boolean).join(" · ");
+  restoreModalMeta.textContent = meta || name;
+  restoreModal.hidden = false;
+  document.body.classList.add("modal-open");
+  confirmRestoreButton.focus();
+};
+
+const closeRestoreModal = () => {
+  restoreModal.hidden = true;
+  pendingRestoreName = "";
+  document.body.classList.remove("modal-open");
+  restoreTriggerButton?.focus();
+  restoreTriggerButton = null;
+};
+
+restoreModal.addEventListener("click", (event) => {
+  if (event.target.closest("[data-close-restore-modal]")) closeRestoreModal();
+});
+
+const openResultModal = (isSuccess, message, titleKey) => {
   resultIcon.classList.toggle("is-complete", isSuccess);
   resultIcon.classList.toggle("is-pending", !isSuccess);
   resultIcon.setAttribute("aria-label", isSuccess ? translate("backupResultSuccess") : translate("backupResultError"));
   resultIcon.querySelector("path").setAttribute("d", isSuccess ? "m5 13 4 4L19 7" : "m7 7 10 10M17 7 7 17");
-  resultTitle.textContent = translate(isSuccess ? "backupResultSuccessTitle" : "backupResultErrorTitle");
+  resultTitle.textContent = translate(titleKey || (isSuccess ? "backupResultSuccessTitle" : "backupResultErrorTitle"));
   resultMessage.textContent = message;
   resultModal.hidden = false;
   document.body.classList.add("modal-open");
@@ -234,6 +274,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if (!createModal.hidden) closeCreateModal();
   else if (!deleteModal.hidden) closeDeleteModal();
+  else if (!restoreModal.hidden) closeRestoreModal();
   else if (!resultModal.hidden) closeResultModal();
 });
 
@@ -338,26 +379,36 @@ confirmDeleteButton.addEventListener("click", async () => {
   }
 });
 
-backupList.addEventListener("click", async (event) => {
+backupList.addEventListener("click", (event) => {
   const button = event.target.closest("[data-restore]");
   if (!button || button.disabled || backupOperationInProgress) return;
+  openRestoreModal(button.dataset.restore, button);
+});
 
-  const backupName = button.dataset.restore;
-  const confirmation = `${translate("Restore")} ${backupName}${translate("? Current data will be replaced")}. ${translate("backupStopExternalWorkers")}`;
-  if (!window.confirm(confirmation)) return;
-
+confirmRestoreButton.addEventListener("click", async () => {
+  if (backupOperationInProgress || !pendingRestoreName) return;
+  const backupName = pendingRestoreName;
   backupOperationInProgress = true;
+  closeRestoreModal();
   setBackupActionsDisabled(true);
-  setStatus("Restoring backup");
+  setStatus("backupRestoring");
   try {
     const result = await apiRequest(`/businesses/${businessId}/backups/restore`, {
       method: "POST",
       body: { name: backupName },
     });
-    const warning = result.cleanup_warning && result.audit_recorded === false ? "backupRestoreBothWarnings" : result.cleanup_warning ? "backupRestoreCleanupWarning" : result.audit_recorded === false ? "backupRestoreAuditUncertain" : "Backup restored Restart the app if needed";
-    setStatus(warning, result.cleanup_warning || result.audit_recorded === false ? "error" : "success");
+    const hasWarnings = Boolean(result.cleanup_warning || result.audit_recorded === false);
+    const messageKey = result.cleanup_warning && result.audit_recorded === false ? "backupRestoreBothWarnings"
+      : result.cleanup_warning ? "backupRestoreCleanupWarning"
+      : result.audit_recorded === false ? "backupRestoreAuditUncertain"
+      : "backupRestoreSuccessWithSafety";
+    setStatus(messageKey, hasWarnings ? "error" : "success");
+    await loadBackups({ preserveStatus: true });
+    openResultModal(!hasWarnings, translate(messageKey), !hasWarnings ? "backupRestoreSuccessTitle" : "backupRestoreErrorTitle");
   } catch (error) {
-    setStatusText(getBackupRestoreError(error), "error");
+    const message = getBackupRestoreError(error);
+    setStatusText(message, "error");
+    openResultModal(false, message, "backupRestoreErrorTitle");
   } finally {
     backupOperationInProgress = false;
     setBackupActionsDisabled(false);
