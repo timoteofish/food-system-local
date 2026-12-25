@@ -3,6 +3,7 @@ import Fastify from "fastify";
 import cors from "@fastify/cors";
 import sensible from "@fastify/sensible";
 import { config } from "./config.js";
+import { createLogStream, writeLog } from "./logging.js";
 import { isLoopbackHttpOrigin } from "./local-origin.js";
 import { checkDatabase, pool } from "./db.js";
 import businessesRoutes from "./routes/businesses.js";
@@ -24,10 +25,27 @@ import fiscalRoutes from "./routes/fiscal.js";
 import deliveryRoutes from "./routes/delivery.js";
 import kitchenRoutes from "./routes/kitchen.js";
 import paymentRoutes from "./routes/payments.js";
+import logsRoutes from "./routes/logs.js";
 import { audit } from "./audit.js";
 import { enterRequest, leaveRequest, enterWork, leaveWork, trackRouteWork, isRestoreInProgress } from "./maintenance.js";
 
-const app = Fastify({ logger: true, trustProxy: false, bodyLimit: 5 * 1024 * 1024 });
+process.on("uncaughtExceptionMonitor", (error, origin) => {
+  writeLog("backend", "error", "Uncaught exception", { error, origin });
+});
+process.on("unhandledRejection", (reason) => {
+  writeLog("backend", "error", "Unhandled promise rejection", { reason });
+  // Attaching this listener suppresses Node's default crash; rethrow to preserve it.
+  setImmediate(() => { throw reason; });
+});
+
+const app = Fastify({
+  logger: {
+    level: process.env.FOOD_SYSTEM_LOG_LEVEL || "info",
+    stream: createLogStream("backend"),
+  },
+  trustProxy: false,
+  bodyLimit: 5 * 1024 * 1024,
+});
 let shutdownStarted = false;
 const authAttempts = new Map();
 const authLimits = new Map([
@@ -127,6 +145,7 @@ await app.register(fiscalRoutes);
 await app.register(deliveryRoutes);
 await app.register(kitchenRoutes);
 await app.register(paymentRoutes);
+await app.register(logsRoutes);
 
 app.get("/up", async () => ({
   status: "ok",

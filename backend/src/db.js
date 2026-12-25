@@ -3,14 +3,10 @@ import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { chmod, link, lstat, mkdir, open, readFile, rename, rm, readdir } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { databasePath } from "./restore-coordination.js";
+import { databasePath, migrationsPath, schemaPath } from "./storage-paths.js";
 
-const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const schemaPath = path.join(backendRoot, "sqlite", "schema.sql");
 export { databasePath };
 const schema = await readFile(schemaPath, "utf8");
-const migrationsPath = path.join(backendRoot, "sqlite", "migrations");
 const sqliteMigrations = await Promise.all((await readdir(migrationsPath)).filter((name) => /^\d+_[a-z0-9_-]+\.sql$/i.test(name)).sort().map(async (name) => ({ name, sql: await readFile(path.join(migrationsPath, name), "utf8") })));
 const knownSchemaVersions = new Set(["sqlite_initial_schema", "025_mariadb_schema_baseline", ...sqliteMigrations.map(({ name }) => name.replace(/\.sql$/i, ""))]);
 

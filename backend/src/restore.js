@@ -4,6 +4,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync, backup } from "node:sqlite";
 import { acquireRestoreGuard, databasePath } from "./restore-coordination.js";
+import { writeLog } from "./logging.js";
 
 const input = process.argv[2];
 if (!input) throw new Error("Usage: node src/restore.js path/to/food-system.sqlite");
@@ -48,3 +49,4 @@ try {
   }
 }
 console.log("SQLite database restored");
+writeLog("backend", "info", "SQLite database restored");

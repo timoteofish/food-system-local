@@ -1,8 +1,11 @@
+import { installFrontendLogging } from "../shared/logging/logger.js";
 import { getBusiness, getMenuSettings, saveBusiness, saveMenuSettings } from "../shared/data/storage.js";
 import { pingApi, provisionLocalBusiness } from "../shared/api/client.js";
 import { TERMS_SECTIONS } from "../pages/auth/terms/terms-data.js";
 import { translate } from "../shared/i18n/i18n.js";
 import translations from "./translations.js";
+
+installFrontendLogging();
 
 const SETUP_KEY = "food-system-initial-setup-complete";
 const DEFAULT_TARGET = "/pages/app/dashboard/index.html";

@@ -1,9 +1,10 @@
 backend/.env
-backend/state/secret.key
-backend/state/*.sqlite*
-node_modules/
+# Local runtime data (database, key, backups, temporary files, logs) — never commit
+backend/state/
+backend/database/runtime/
 state/backups/
-backend/state/backups/
+logs/
+node_modules/
 src-tauri/target/
 src-tauri/gen/schemas/linux-schema.json
 desktop/runtime/

@@ -12,7 +12,7 @@ import { beginRestore, endRestore, isRestoreInProgress } from "../maintenance.js
 import { assertCompatibleSchema, replaceDatabase } from "../db.js";
 import { createBackupName, isSafeBackupName, isSafeDisplayName, metadataName, normalizeDisplayName } from "../backup-files.js";
 import { acquireRestoreGuard } from "../restore-coordination.js";
-import { backupDir, backendRoot, recoveryMarkerPath as recoveryMarker } from "../storage-paths.js";
+import { backupDir, backendRoot, recoveryMarkerPath as recoveryMarker, tempDir } from "../storage-paths.js";
 import { isInvalidBackup, isStorageFull } from "../storage-errors.js";
 
 const execFileAsync = promisify(execFile);
@@ -171,7 +171,8 @@ export default async function backupRoutes(app) {
       await writeFile(recoveryMarker, `${JSON.stringify({ state: "in_progress", backup: name, safety_backup: safetyName, created_at: new Date().toISOString() })}\n`, { mode: 0o600, flag: "wx" });
       recoveryMarkerOwned = true;
       notifyLauncher("restore-start");
-      plain = path.join(backupDir, `.restore-${process.pid}-${randomUUID()}.sqlite`);
+      await mkdir(tempDir, { recursive: true, mode: 0o700 });
+      plain = path.join(tempDir, `.restore-${process.pid}-${randomUUID()}.sqlite`);
       await decryptFile(file, plain);
       plainOwned = true;
       if (!(await stat(plain)).size) { reply.code(400); return { error: "Backup contains no database data" }; }
@@ -191,7 +192,7 @@ export default async function backupRoutes(app) {
         restoreSucceeded = true;
       } catch (restoreError) {
         try {
-          safetyPlain = path.join(backupDir, `.recovery-${process.pid}-${randomUUID()}.sqlite`);
+          safetyPlain = path.join(tempDir, `.recovery-${process.pid}-${randomUUID()}.sqlite`);
           await decryptFile(original, safetyPlain);
           safetyPlainOwned = true;
           validateDatabase(safetyPlain);

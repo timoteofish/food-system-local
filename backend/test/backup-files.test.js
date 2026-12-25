@@ -76,6 +76,8 @@ test("a published backup reports a temporary-file cleanup failure", { timeout: 3
     assert.match(result.stderr, /temporary files could not be removed/);
     const entries = await readdir(backupDir);
     assert.equal(entries.filter((name) => name.endsWith(".sqlite.enc")).length, 1);
-    assert.equal(entries.filter((name) => name.startsWith(".backup-") && name.endsWith(".sqlite")).length, 1);
+    assert.equal(entries.filter((name) => name.startsWith(".backup-") && name.endsWith(".sqlite")).length, 0);
+    const tempEntries = await readdir(path.join(directory, "tmp"));
+    assert.equal(tempEntries.filter((name) => name.startsWith(".backup-") && name.endsWith(".sqlite")).length, 1);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

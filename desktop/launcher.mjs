@@ -10,6 +10,18 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { removeStalePlaintextBackups } from "./cleanup-backups.mjs";
 import { loadOrCreateLocalSecret } from "../backend/src/local-secret.js";
+import { makeSafeConsole, writeLog } from "../backend/src/logging.js";
+
+const installConsoleLogging = makeSafeConsole("launcher");
+installConsoleLogging();
+process.on("uncaughtExceptionMonitor", (error, origin) => {
+  writeLog("launcher", "error", "Uncaught exception", { error, origin });
+});
+process.on("unhandledRejection", (reason) => {
+  writeLog("launcher", "error", "Unhandled promise rejection", { reason });
+  // Attaching this listener suppresses Node's default crash; rethrow to preserve it.
+  setImmediate(() => { throw reason; });
+});
 
 const execFile = promisify(execFileCallback);
 let backend = null;
@@ -43,6 +55,7 @@ const localAccessToken = nodeEnvironment === "development"
   ? ""
   : process.env.FOOD_SYSTEM_LOCAL_ACCESS_TOKEN || randomBytes(32).toString("base64url");
 const backupDir = join(dataDir, "backups");
+const tempDir = join(dataDir, "tmp");
 const recoveryMarker = resolve(dataDir, "restore-recovery-required");
 if (existsSync(recoveryMarker)) {
   throw new Error("A database restore was interrupted or could not be recovered. Food System startup is blocked until the database and safety backup are checked by an administrator.");
@@ -55,10 +68,12 @@ if (secretKey.length < 32) {
   throw new Error("The local encryption key is missing or invalid. Restore the key from a backup before continuing.");
 }
 await mkdir(backupDir, { recursive: true });
+await mkdir(tempDir, { recursive: true });
 try {
   const removedPlaintextFiles = await removeStalePlaintextBackups(backupDir);
+  const removedTempFiles = await removeStalePlaintextBackups(tempDir, { includePlainBackups: false });
   const removedRestoreFiles = await removeStalePlaintextBackups(dataDir, { includePlainBackups: false });
-  const removedCount = removedPlaintextFiles.length + removedRestoreFiles.length;
+  const removedCount = removedPlaintextFiles.length + removedTempFiles.length + removedRestoreFiles.length;
   if (removedCount) console.warn(`Removed ${removedCount} stale plaintext backup file(s).`);
 } catch (error) {
   console.warn("Food System could not clean stale plaintext backup files:", error.message);

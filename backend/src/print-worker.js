@@ -1,6 +1,7 @@
 import "./load-env.js";
 import { requestPublicHttps } from "./outbound-request.js";
 import { registerPrintWorker } from "./restore-coordination.js";
+import { writeLog } from "./logging.js";
 
 await registerPrintWorker();
 const { pool } = await import("./db.js");
@@ -50,7 +51,10 @@ if (process.env.PRINT_WORKER_ONCE === "true") {
   const interval = Number.isFinite(configuredInterval) && configuredInterval >= 1000 ? configuredInterval : 5000;
   const poll = async () => {
     try { await runOnce(); }
-    catch (error) { console.error("Print worker error", error); }
+    catch (error) {
+      console.error("Print worker error", error);
+      writeLog("backend", "error", "Print worker error", { error });
+    }
     setTimeout(poll, interval);
   };
   void poll();

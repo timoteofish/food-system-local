@@ -6,12 +6,14 @@ This directory contains the local HTTP API, SQLite persistence layer, database a
 
 ```text
 backend/
-├── sql/
-│   └── migrations/       # Ordered legacy MariaDB schema/migration history
-├── sqlite/
-│   └── schema.sql        # Current SQLite schema used when creating a local database
+├── database/
+│   ├── schema.sql        # Current SQLite baseline schema
+│   ├── migrations/       # Ordered incremental SQLite migrations (one step per file)
+│   └── legacy-migrations/ # Historical legacy migrations, isolated from active SQLite
 ├── src/
-│   ├── routes/           # Fastify route plugins, grouped by product area (includes payments.js)
+│   ├── storage-paths.js  # Single source of truth for separated schema/runtime/log paths
+│   ├── logging.js        # Centralized daily log writer and Pino stream
+│   ├── routes/           # Fastify route plugins, grouped by product area (includes payments.js and logs.js)
 │   ├── payment-adapters.js # Terminal/gateway protocol payload builders and parsers
 │   ├── server.js         # API composition, global hooks, health checks, shutdown
 │   ├── dev-server.js     # Source/development API entry point; loads local env and secret
@@ -51,11 +53,27 @@ The API is versioned under `/api/v1`. Order creation and status changes validate
 
 ## Persistence and schema
 
-The active local database is SQLite and is opened through Node's built-in `node:sqlite`. `src/db.js` creates a new database from `sqlite/schema.sql`, enables foreign keys, WAL mode, a five-second busy timeout, and full synchronous writes. A single synchronous SQLite connection is exposed through an asynchronous compatibility adapter named `pool`; a mutex serializes access and keeps transactions on that connection. It is not a multi-connection database pool.
+The active local database is SQLite and is opened through Node's built-in `node:sqlite`. `src/db.js` creates a new database from `database/schema.sql`, enables foreign keys, WAL mode, a five-second busy timeout, and full synchronous writes. A single synchronous SQLite connection is exposed through an asynchronous compatibility adapter named `pool`; a mutex serializes access and keeps transactions on that connection. It is not a multi-connection database pool.
 
 By default, the desktop launcher sets `FOOD_SYSTEM_DATA_DIR` to the application's user-data directory. Outside the launcher, the database defaults to `backend/state/food-system.sqlite`; `FOOD_SYSTEM_DB_PATH` can override the path. On POSIX systems, the database and its default data directory are restricted to the current user. The source `npm start` and `npm run dev` commands create and reuse a local `secret.key` in the data directory so encrypted backups and integration credentials work during development. Keep this key with the encrypted backups. If encrypted backups exist but the key is missing, startup stops instead of generating a key that cannot restore them.
 
-`sqlite/schema.sql` creates the baseline schema. Numbered files in `sqlite/migrations/` are incremental SQLite migrations; `src/db.js` applies each unapplied file transactionally whenever the database opens, including after restore. Files in `sql/migrations/` are historical MariaDB migrations; the current application does not import a MariaDB database. `src/migrate.js` checks the SQLite baseline. Do not edit a historical MariaDB file to change an installed SQLite database.
+`database/schema.sql` creates the baseline schema. Numbered files in `database/migrations/` are incremental SQLite migrations; `src/db.js` applies each unapplied file transactionally whenever the database opens, including after restore. Files in `database/legacy-migrations/` are historical legacy migrations; the current application does not import a MariaDB database. `src/migrate.js` checks the SQLite baseline. Do not edit a historical MariaDB file to change an installed SQLite database.
+
+`src/storage-paths.js` defines every runtime step under the active data directory, keeping runtime files separate from the versioned schema/migrations and from each other:
+
+```text
+<dataDir>/
+├── food-system.sqlite        # Active database (FOOD_SYSTEM_DB_PATH overrides)
+├── secret.key                # Local encryption key
+├── backups/                  # Encrypted .sqlite.enc backups and metadata only
+├── tmp/                      # Short-lived plaintext backup/restore working files
+├── logs/                     # Daily temporary logs (gitignored)
+└── restore-recovery-required # Marker written only when recovery needs review
+```
+
+## Centralized logs
+
+`src/logging.js` writes NDJSON entries to `<dataDir>/logs/<source>-YYYY-MM-DD.log` (or `FOOD_SYSTEM_LOG_DIR` when set). Backend Pino output, launcher/console messages, uncaught errors, and frontend events ingested through `/api/v1/logs/ingest` all use the same format. Use `GET /api/v1/logs` (filters: `date`, `source`, `level`, `q`, `limit`) and `GET /api/v1/logs/files` to inspect the temporary logs. The `logs/` directory and all runtime directories are excluded from Git via `.gitignore`.
 
 ## Backups and restore behavior
 

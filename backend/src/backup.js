@@ -3,10 +3,11 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { registerBackupWorker } from "./restore-coordination.js";
-import { backupDir } from "./storage-paths.js";
+import { backupDir, tempDir } from "./storage-paths.js";
 import { encryptFile, hasSecretKey } from "./security.js";
 import { createBackupName, isSafeBackupName } from "./backup-files.js";
 import { isStorageFull, STORAGE_FULL_SIGNAL } from "./storage-errors.js";
+import { writeLog } from "./logging.js";
 
 // Test-only fault injection: the desktop backup workflow reports cleanup and
 // storage warnings without needing to monkey-patch built-in ESM exports.
@@ -25,20 +26,28 @@ const openTemporaryFile = async (file, flags, mode) => {
 };
 
 process.on("uncaughtExceptionMonitor", (error) => {
-  if (isStorageFull(error)) console.error(STORAGE_FULL_SIGNAL);
-  if (error?.code === "FOOD_SYSTEM_BACKUP_INVALID") console.error("FOOD_SYSTEM_BACKUP_INVALID");
+  if (isStorageFull(error)) {
+    console.error(STORAGE_FULL_SIGNAL);
+    writeLog("backend", "error", STORAGE_FULL_SIGNAL);
+  }
+  if (error?.code === "FOOD_SYSTEM_BACKUP_INVALID") {
+    console.error("FOOD_SYSTEM_BACKUP_INVALID");
+    writeLog("backend", "error", "FOOD_SYSTEM_BACKUP_INVALID");
+  }
 });
 
 if (!hasSecretKey()) throw new Error("FOOD_SYSTEM_SECRET_KEY must be configured before creating backups");
 const backupName = process.argv[2] || createBackupName();
 if (!isSafeBackupName(backupName)) throw new Error("Invalid backup name");
 const output = path.join(backupDir, backupName);
-const temporaryDatabase = path.join(backupDir, `.backup-${process.pid}-${randomUUID()}.sqlite`);
-const temporaryOutput = path.join(backupDir, `.encrypted-${process.pid}-${randomUUID()}.tmp`);
+const temporaryDatabase = path.join(tempDir, `.backup-${process.pid}-${randomUUID()}.sqlite`);
+const temporaryOutput = path.join(tempDir, `.encrypted-${process.pid}-${randomUUID()}.tmp`);
 if (process.env.FOOD_SYSTEM_INTERNAL_RESTORE_BACKUP !== "true") await registerBackupWorker();
 const { assertCompatibleSchema, createDatabaseBackup, closeDatabase } = await import("./db.js");
 await mkdir(backupDir, { recursive: true, mode: 0o700 });
+await mkdir(tempDir, { recursive: true, mode: 0o700 });
 await chmod(backupDir, 0o700).catch(() => {});
+await chmod(tempDir, 0o700).catch(() => {});
 let temporaryDatabaseCreated = false;
 let temporaryOutputCreated = false;
 let backupPublished = false;
@@ -75,8 +84,13 @@ try {
       if (!backupPublished) throw failures[0].reason;
       cleanupWarning = true;
       console.error("Backup created, but temporary files could not be removed.");
+      writeLog("backend", "warn", "Backup created, but temporary files could not be removed.");
     }
   } finally { closeDatabase(); }
 }
-if (cleanupWarning) console.log("BACKUP_CLEANUP_WARNING");
+if (cleanupWarning) {
+  console.log("BACKUP_CLEANUP_WARNING");
+  writeLog("backend", "warn", "BACKUP_CLEANUP_WARNING");
+}
 console.log(`Backup created: ${output}`);
+writeLog("backend", "info", `Backup created: ${output}`);
