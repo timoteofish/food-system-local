@@ -149,7 +149,7 @@ const imageUserPanel = initImageUserPanel({
     );
   },
 });
-
+// Never touch it!
 const clearProductImage = () => {
   productImage = "";
   if (imageInput) imageInput.value = "";
